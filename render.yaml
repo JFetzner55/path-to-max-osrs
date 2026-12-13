@@ -1,0 +1,15 @@
+# Render Blueprint: deploys Path to Max OSRS as a free Python web service.
+services:
+  - type: web
+    name: path-to-max-osrs
+    runtime: python
+    plan: free
+    buildCommand: "echo no dependencies"
+    startCommand: "python server.py"
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PUBLIC
+        value: "1"
+      - key: PYTHON_VERSION
+        value: 3.12.8

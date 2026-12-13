@@ -1,0 +1,198 @@
+"""Server for Path to Max OSRS.
+
+    python server.py            then open http://localhost:8766
+
+Serves the web app and proxies the RuneScape APIs (which block direct browser calls).
+"""
+import json, os, re, subprocess, sys, threading, time, urllib.parse, urllib.request
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+PORT = int(os.environ.get("PORT", "8766"))
+HOST = os.environ.get("HOST", "127.0.0.1")
+# PUBLIC=1 when hosted online: no full wiki re-pull from the web page, GE price refresh at most every 6 hours.
+PUBLIC = os.environ.get("PUBLIC") == "1"
+LAST_PRICES = [0.0]
+UA = "PathToMaxOSRS/1.0 (account planner)"
+CACHE = {}
+TTL = 300
+JOB = {"running": False, "log": "", "kind": None}
+
+
+def fetch(url, ttl=TTL):
+    hit = CACHE.get(url)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1], hit[2]
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            status, body = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        status, body = e.code, e.read()
+    except Exception as e:  # timeout or connection reset: report it, don't crash the request
+        status, body = 599, str(e).encode()
+    if status < 500:  # don't keep a server error; the next try may work
+        CACHE[url] = (time.time(), status, body)
+    return status, body
+
+
+def fetch_retry(url, tries=3):
+    """The OSRS hiscores answer 502 now and then; try a few times before giving up."""
+    st, body = fetch(url)
+    for _ in range(tries - 1):
+        if st < 500:
+            break
+        time.sleep(1.2)
+        st, body = fetch(url)
+    return st, body
+
+
+def player(rsn, force=False):
+    name = urllib.parse.quote(rsn.strip())
+    if force:
+        for k in list(CACHE):
+            if name in k:
+                CACHE.pop(k)
+    out = {"rsn": rsn, "fetched_at": time.strftime("%Y-%m-%d %H:%M"), "sources": {}}
+    st, body = fetch_retry(f"https://secure.runescape.com/m=hiscore_oldschool/index_lite.json?player={name}", 4)
+    if st == 200:
+        try:
+            out["hiscores"] = json.loads(body)
+            out["sources"]["hiscores"] = "ok"
+        except ValueError:
+            out["sources"]["hiscores"] = "bad response"
+    else:
+        out["sources"]["hiscores"] = f"HTTP {st}" + (" (player not found)" if st == 404 else "")
+    # Account type: OSRS keeps separate hiscore tables. Ultimate and hardcore ironmen are also listed on the
+    # ironman table, so check those first. Group ironmen have no per-player table: they show as standard.
+    out["account_type"] = "standard" if st == 200 else None
+    if st == 200:
+        for table, label in (("hiscore_oldschool_ultimate", "ultimate"), ("hiscore_oldschool_hardcore_ironman", "hardcore"),
+                             ("hiscore_oldschool_ironman", "ironman")):
+            s2, _ = fetch_retry(f"https://secure.runescape.com/m={table}/index_lite.json?player={name}")
+            if s2 == 200:
+                out["account_type"] = label
+                break
+            if s2 != 404:  # couldn't tell; keep whatever the site knew before
+                out["account_type"] = None
+                break
+    # WikiSync: quests, diaries and more, for players who run the WikiSync plugin in RuneLite.
+    s3, body = fetch_retry(f"https://sync.runescape.wiki/runelite/player/{name}/STANDARD", 2)
+    if s3 == 200:
+        try:
+            ws = json.loads(body)
+            out["wikisync"] = {k: ws.get(k) for k in ("timestamp", "quests", "achievement_diaries", "levels", "collectionLogItemCount")}
+            out["wikisync"]["combat_achievements"] = len(ws.get("combat_achievements") or [])
+            out["sources"]["wikisync"] = "ok"
+        except ValueError:
+            out["sources"]["wikisync"] = "bad response"
+    else:
+        out["sources"]["wikisync"] = "not used" if s3 in (400, 404) else f"HTTP {s3}"
+    return out
+
+
+def run_job(kind):
+    if JOB["running"]:
+        return False
+    args = [sys.executable, os.path.join(ROOT, "build_data.py")] + (["--prices"] if kind == "prices" else ["--fresh"] if kind == "fresh" else [])
+
+    def go():
+        JOB.update(running=True, log="", kind=kind)
+        p = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        for line in p.stdout:
+            JOB["log"] += line
+        p.wait()
+        JOB["running"] = False
+        JOB["log"] += f"\n[exit {p.returncode}]"
+    threading.Thread(target=go, daemon=True).start()
+    return True
+
+
+def custom_goal(page):
+    """A goal for any OSRS Wiki page: a quest becomes a quest requirement, anything else a tick-yourself step."""
+    import wiki
+    title = wiki.resolve_titles([page]).get(page)
+    if not title:
+        return {"error": f"No OSRS Wiki page called '{page}'"}
+    quests = json.load(open(os.path.join(ROOT, "data", "quests.json"), encoding="utf-8"))["quests"]
+    link = "https://oldschool.runescape.wiki/w/" + title.replace(" ", "_")
+    req = [{"type": "quest", "name": title}] if title in quests else [{"type": "manual", "text": "Get " + title, "wiki": link}]
+    return {"id": "custom_" + re.sub(r"\W+", "_", title.lower()), "title": title, "custom": True, "wiki": link, "requires": req}
+
+
+class H(SimpleHTTPRequestHandler):
+    # Windows can map .js/.css oddly in the registry, so pin the types.
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".css": "text/css",
+                      ".json": "application/json", ".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml"}
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=os.path.join(ROOT, "web"), **k)
+
+    def log_message(self, *a):
+        pass
+
+    def send_json(self, obj, status=200):
+        b = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(u.query)
+        if u.path.startswith("/data/"):
+            f = os.path.join(ROOT, "data", os.path.basename(u.path))
+            if os.path.exists(f):
+                b = open(f, "rb").read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(b)
+            else:
+                self.send_json({"error": "data not built yet - run build_data.py"}, 404)
+            return
+        if u.path == "/api/player":
+            rsn = (q.get("rsn") or [""])[0].strip()
+            if not rsn:
+                return self.send_json({"error": "no name given"}, 400)
+            return self.send_json(player(rsn, force=q.get("refresh") == ["1"]))
+        if u.path == "/api/job":
+            return self.send_json(JOB)
+        if u.path == "/api/goal":
+            try:
+                return self.send_json(custom_goal((q.get("page") or [""])[0]))
+            except Exception as e:
+                return self.send_json({"error": str(e)}, 500)
+        return super().do_GET()
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path in ("/api/refresh-prices", "/api/rebuild"):
+            kind = "prices" if u.path.endswith("prices") else "fresh"
+            if PUBLIC and kind == "fresh":
+                return self.send_json({"started": False, "error": "The full wiki re-pull is turned off on the hosted copy. Prices can still be refreshed."}, 403)
+            if PUBLIC and time.time() - LAST_PRICES[0] < 3600:
+                return self.send_json({"started": False, "error": "Prices were refreshed in the last hour."}, 429)
+            started = run_job(kind)
+            if started and kind == "prices":
+                LAST_PRICES[0] = time.time()
+            return self.send_json({"started": started})
+        self.send_json({"error": "unknown"}, 404)
+
+
+if __name__ == "__main__":
+    if not os.path.exists(os.path.join(ROOT, "data", "quests.json")):
+        print("No data yet: building it from the wiki first (takes a few minutes)...")
+        subprocess.call([sys.executable, os.path.join(ROOT, "build_data.py")], cwd=ROOT)
+    srv = ThreadingHTTPServer((HOST, PORT), H)
+    url = f"http://localhost:{PORT}"
+    print(f"Path to Max OSRS running at {url}  (close this window or press Ctrl+C to stop)")
+    if "--no-browser" not in sys.argv and not PUBLIC:
+        import webbrowser
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    srv.serve_forever()

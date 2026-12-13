@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Path to Max OSRS</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="theme-osrs">
+<header class="masthead">
+  <button id="menu-btn" class="menu-btn" aria-label="Menu">☰</button>
+  <a class="brand" href="#home"><img src="logo.svg" alt=""><span class="brand-name">Path to Max OSRS</span></a>
+  <div class="search-wrap">
+    <input id="search" type="search" placeholder="Search quests, skills, goals…" autocomplete="off" spellcheck="false">
+    <div id="search-results" class="search-results" hidden></div>
+  </div>
+  <div class="account">
+    <div class="topfield" id="rsn-wrap"><label class="toplabel" for="rsn">Account <span class="toplabel-hint">· type a name or pick a saved one</span></label><div class="rsn-row"><input id="rsn" value="" placeholder="Old School name" maxlength="12" spellcheck="false" list="acct-list" autocomplete="off" title="Type an Old School RuneScape name and press Enter or Load. Click the arrow for accounts saved in this browser."><button id="btn-load" class="btn" type="button" title="Load this account">Load</button></div></div>
+    <datalist id="acct-list"></datalist>
+    <button id="btn-import" class="btn gold" title="Re-check the hiscores and WikiSync for the account you're viewing">↻ <span class="hide-sm">Refresh stats</span></button>
+  </div>
+</header>
+<div class="layout">
+  <aside id="sidebar" class="sidebar"><div class="side-inner">
+    <div class="nav-head">Planner</div>
+    <nav class="tabs">
+      <button data-tab="home"><span class="ni">⌂</span>Dashboard</button>
+      <button data-tab="route"><span class="ni">✦</span>Quest route</button>
+      <button data-tab="training"><span class="ni">⚒</span>Training</button>
+      <button data-tab="combat"><span class="ni">⚔</span>Combat &amp; bosses</button>
+      <button data-tab="max"><span class="ni">✪</span>Max cape</button>
+      <button data-tab="goals"><span class="ni">⚑</span>Goals &amp; diaries</button>
+      <button data-tab="settings"><span class="ni">⚙</span>Data &amp; settings</button>
+    </nav>
+    <div class="nav-head">Account</div>
+    <div class="side-box">
+      <label class="small muted show-sm">Viewing account</label>
+      <div class="show-sm rsn-row" style="margin-bottom:8px"><input id="rsn2" spellcheck="false" list="acct-list" autocomplete="off" maxlength="12" placeholder="Type a name"><button id="btn-load2" class="btn" type="button">Load</button></div>
+      <label class="small muted">Main combat style</label>
+      <select id="main-style"><option>Melee</option><option>Ranged</option><option>Magic</option></select>
+      <label class="gim-switch" title="The hiscores can't tell group ironmen apart from standard accounts. Tick this for a group ironman."><input type="checkbox" id="gim"> This is a group ironman</label>
+      <div id="import-status" class="small muted" style="margin-top:6px"></div>
+      <a href="#" id="switch-player" class="small">Load a different account</a>
+    </div>
+    <div class="nav-head">Links</div>
+    <div class="side-links">
+      <a href="https://oldschool.runescape.wiki/w/Optimal_quest_guide" target="_blank" rel="noopener">Optimal quest guide ↗</a>
+      <a href="https://oldschool.runescape.wiki/w/Optimal_quest_guide/Ironman" target="_blank" rel="noopener">Ironman quest guide ↗</a>
+      <a href="https://oldschool.runescape.wiki/w/Max_cape" target="_blank" rel="noopener">Max cape (wiki) ↗</a>
+      <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync plugin ↗</a>
+    </div>
+  </div></aside>
+  <div class="content">
+    <div class="page-head"><div class="crumbs" id="crumbs"></div><h1 id="page-title"></h1></div>
+    <div class="content-grid">
+      <main id="view"></main>
+      <aside class="infobox panel">
+        <div class="infobox-title"></div>
+        <div class="infobox-head"></div>
+        <section id="skills-grid" class="skills-grid" aria-label="Skills"></section>
+        <div class="infobox-extra"></div>
+      </aside>
+    </div>
+  </div>
+</div>
+<footer id="footer"></footer>
+<div id="tooltip" class="tooltip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

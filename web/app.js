@@ -1,0 +1,1030 @@
+/* Path to Max OSRS - all logic runs in the browser; data comes from /data/*.json (built from the Old School RuneScape Wiki). */
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => n == null || isNaN(n) ? "–" : Math.round(n).toLocaleString("en-US");
+const gp = n => n == null || isNaN(n) ? "–" : (Math.abs(n) >= 1e9 ? (n / 1e9).toFixed(2) + "B" : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1) + "M" : Math.abs(n) >= 1e4 ? Math.round(n / 1e3) + "k" : fmt(n)) + " gp";
+const hrs = h => h == null || isNaN(h) ? "–" : h < 1 ? Math.max(1, Math.round(h * 60)) + " min" : (h < 10 ? h.toFixed(1) : Math.round(h)) + " h";
+const IS_LOCAL = /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(location.hostname) || location.protocol === "file:";
+const WIKI = "https://oldschool.runescape.wiki/w/";
+const wurl = t => WIKI + encodeURIComponent(String(t).replace(/ /g, "_")).replace(/%2F/g, "/").replace(/%23/g, "#");
+const iconFile = n => "icons/" + String(n).replace(/[^\w.\-]/g, "_");
+const sIcon = s => `<img class="icon" src="${iconFile(s + " icon.png")}" alt="" onerror="this.style.display='none'">`;
+const itemIcon = name => { const p = D.prices[name]; const f = p && p.icon ? p.icon : name + ".png"; return `<img class="icon" src="${iconFile(f)}" alt="" onerror="this.style.display='none'">`; };
+const wikiLink = (title, text) => `<a href="${wurl(title)}" target="_blank" rel="noopener">${esc(text || title)}</a>`;
+
+const STYLE_SKILLS = { Melee: ["Attack", "Strength"], Ranged: ["Ranged"], Magic: ["Magic"] };
+const COMBAT_SKILLS = ["Attack", "Strength", "Defence", "Hitpoints", "Ranged", "Magic", "Prayer"];
+const KEY = "osrsplanner.v1";
+let D = {}, S = {}, XP = {}, ROUTE = null, QD = {}, GUIDES = {};
+
+/* ---------------- state ---------------- */
+function defaults() {
+  return {
+    rsn: "", players: {}, mainStyle: "Melee", imported: null, manualXp: {}, manualQuests: {}, actDone: {}, goalsDone: {}, reqDone: {},
+    goalsDisabled: {}, goalPhase: {}, customGoals: [], openRows: {}, trainSkill: null, trainFrom: null, trainTo: null, gim: false, guideChoice: "auto"
+  };
+}
+function load() { try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { S = defaults(); } }
+function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+// Progress that belongs to one account; kept per name so several people (or alts) can use the same browser.
+const PER_PLAYER = ["imported", "manualXp", "manualQuests", "actDone", "goalsDone", "reqDone", "mainStyle", "target", "gim", "guideChoice",
+  "goalsDisabled", "goalPhase", "customGoals", "trainSkill", "trainFrom", "trainTo", "phaseOpen", "playMode"];
+function switchPlayer(newRsn) {
+  const old = (S.rsn || "").trim(), nu = (newRsn || "").trim();
+  if (old.toLowerCase() === nu.toLowerCase()) { S.rsn = nu; return; }
+  S.players = S.players || {};
+  if (old) S.players[old.toLowerCase()] = Object.assign(Object.fromEntries(PER_PLAYER.map(k => [k, S[k]])), { _name: old, _used: Date.now() });
+  const d = defaults(), saved = S.players[nu.toLowerCase()] || {};
+  for (const k of PER_PLAYER) S[k] = saved[k] ?? d[k];
+  S.rsn = nu;
+}
+function knownAccounts() {
+  const out = Object.entries(S.players || {}).map(([k, v]) => ({ name: v._name || k, used: v._used || 0 }));
+  if (S.rsn && !out.some(a => a.name.toLowerCase() === S.rsn.toLowerCase())) out.push({ name: S.rsn, used: Date.now() + 1 });
+  return out.sort((a, b) => b.used - a.used);
+}
+function fillAccounts() { const dl = $("#acct-list"); if (dl) dl.innerHTML = knownAccounts().map(a => `<option value="${esc(a.name)}">`).join(""); }
+function useAccount(name) { $("#rsn").value = name; importPlayer(false); document.body.classList.remove("nav-open"); }
+
+/* Account type: read from the OSRS hiscore tables (ironman, hardcore, ultimate). Group ironmen can't be looked up,
+   so the player ticks "group ironman" for that account. Badges are the game's own chat badges via the wiki. */
+const ACCOUNT_TYPES = { standard: ["Standard", ""], ironman: ["Ironman", "Ironman chat badge.png"], hardcore: ["Hardcore Ironman", "Hardcore ironman chat badge.png"],
+  ultimate: ["Ultimate Ironman", "Ultimate ironman chat badge.png"], group: ["Group Ironman", "Group ironman chat badge.png"] };
+function accountType() { const t = S.imported?.accountType || "standard"; return t === "standard" && S.gim ? "group" : t; }
+const isIron = () => accountType() !== "standard";
+function accountBadge(big) { const [label, icon] = ACCOUNT_TYPES[accountType()]; return icon ? `<img class="acct-badge${big ? " big" : ""}" src="${iconFile(icon)}" alt="${label}" title="${label}">` : ""; }
+
+/* ---------------- xp helpers ---------------- */
+const SKILLS = () => D.meta.skills;
+const XPT = (() => { const t = [0, 0]; let p = 0; for (let l = 1; l < 127; l++) { p += Math.floor(l + 300 * Math.pow(2, l / 7)); t[l + 1] = Math.floor(p / 4); } return t; })();
+function xpFor(s, lvl) { return XPT[Math.max(1, Math.min(126, lvl))]; }
+function lvlFor(s, xp) { let l = 1; while (l < 99 && xp >= XPT[l + 1]) l++; return l; }
+function realLevel(s) { return lvlFor(s, XP[s] || 0); }
+function totalLevel() { return SKILLS().reduce((t, k) => t + realLevel(k), 0); }
+function computeXP() {
+  XP = {};
+  const imp = S.imported?.xp || {};
+  for (const s of SKILLS()) {
+    let x = imp[s] ?? (s === "Hitpoints" ? xpFor(s, 10) : 0);
+    const m = S.manualXp[s];
+    if (m != null && m !== "") x = Number(m) <= 99 ? xpFor(s, Number(m)) : Number(m);
+    XP[s] = x;
+  }
+}
+
+/* ---------------- quests: what's done, and how we know ----------------
+   OSRS has no official quest API. Sources, strongest first: your own tick (or untick), WikiSync (RuneLite plugin),
+   a boss kill count that is only possible after a quest, and "a finished quest means its prerequisites are finished". */
+const RFD_SYNC = { "Another Cook's Quest": "Another Cook's Quest", "Culinaromancer": "Defeating the Culinaromancer", "Evil Dave": "Freeing Evil Dave",
+  "King Awowogei": "Freeing King Awowogei", "Lumbridge Guide": "Freeing the Lumbridge Guide", "Mountain Dwarf": "Freeing the Mountain Dwarf",
+  "Pirate Pete": "Freeing Pirate Pete", "Sir Amik Varze": "Freeing Sir Amik Varze", "Skrach Uglogwee": "Freeing Skrach Uglogwee", "Wartface & Bentnoze": "Freeing the Goblin generals" };
+function syncName(n) { const m = n.match(/^Recipe for Disaster - (.+)$/); return m ? "Recipe for Disaster/" + (RFD_SYNC[m[1]] || m[1]) : n; }
+function computeQuests() {
+  QD = {};
+  const Q = D.quests.quests, set = (n, why) => { if (Q[n] && !QD[n]) QD[n] = why; };
+  for (const [n, st] of Object.entries(S.imported?.syncQuests || {})) if (st === 2) set(syncName(n), "sync");
+  for (const [act, q] of Object.entries(D.goals.kc_proves_quest || {})) if ((S.imported?.activities?.[act] || 0) > 0) set(q, "kc:" + act);
+  for (const [n, v] of Object.entries(S.manualQuests)) if (v) QD[n] = "you";
+  // a finished quest proves its prerequisites
+  const stack = Object.keys(QD);
+  while (stack.length) { const n = stack.pop(); for (const p of Q[n]?.prereq_quests || []) if (!QD[p] && S.manualQuests[p] !== false) { QD[p] = "prereq:" + n; stack.push(p); } }
+  for (const [n, v] of Object.entries(S.manualQuests)) if (v === false) delete QD[n];
+  // Recipe for Disaster is done when every part is
+  const rfd = Q["Recipe for Disaster"];
+  if (rfd && !QD["Recipe for Disaster"] && rfd.prereq_quests.filter(p => p.startsWith("Recipe for Disaster/")).every(p => QD[p])) QD["Recipe for Disaster"] = "parts";
+}
+const questDone = q => !!QD[q];
+function syncKey(q) { const k = Object.keys(RFD_SYNC).find(k => q === "Recipe for Disaster/" + RFD_SYNC[k]); return k ? "Recipe for Disaster - " + k : q; }
+const questStarted = q => !questDone(q) && (S.imported?.syncQuests || {})[syncKey(q)] === 1;
+function whyDone(q) {
+  const w = QD[q]; if (!w) return "";
+  if (w === "sync") return `<span class="tag sync" title="From WikiSync (RuneLite plugin)">synced</span>`;
+  if (w === "you") return `<span class="tag manual-done">ticked by you</span>`;
+  if (w.startsWith("kc:")) return `<span class="tag auto" title="You have ${esc(w.slice(3))} kills on the hiscores, which needs this quest">auto · ${esc(w.slice(3))} KC</span>`;
+  if (w.startsWith("prereq:")) return `<span class="tag auto" title="${esc(w.slice(7))} is done, and it needs this quest">auto · needed for ${esc(w.slice(7))}</span>`;
+  return `<span class="tag auto">auto</span>`;
+}
+function qpNow() { let t = 0; for (const [n, q] of Object.entries(D.quests.quests)) if (questDone(n)) t += q.qp || 0; return t; }
+const QUEST_LIST = () => Object.values(D.quests.quests).filter(q => q.type === "quest" && !q.removed);
+const hasSync = () => !!S.imported?.syncQuests;
+function diaryDone(area, tier) {
+  const k = `diary:${area}:${tier}`;
+  if (S.reqDone[k] != null) return S.reqDone[k];
+  return !!S.imported?.diaries?.[area]?.[tier]?.complete;
+}
+
+/* ---------------- import ---------------- */
+async function importPlayer(force) {
+  const st = $("#import-status");
+  const typed = $("#rsn").value.trim();
+  if (!typed) { toast("Type an Old School name first, then press Enter or Load."); $("#rsn").focus(); return; }
+  st.textContent = "Loading…"; busy(true);
+  try {
+    const r = await fetch(`/api/player?rsn=${encodeURIComponent(typed)}${force ? "&refresh=1" : ""}`).then(r => r.json());
+    const xp = {}, unranked = [];
+    for (const k of r.hiscores?.skills || []) {
+      const s = SKILLS().find(x => x.toLowerCase() === k.name.toLowerCase()); if (!s) continue;
+      if (k.xp >= 0) xp[s] = k.xp; else unranked.push(s);
+    }
+    const ws = r.wikisync, prev = (S.rsn || "").toLowerCase() === typed.toLowerCase() ? S.imported : (S.players || {})[typed.toLowerCase()]?.imported;
+    const hsOk = r.sources?.hiscores === "ok";
+    // hiscores down for a moment: keep the levels from last time, or use WikiSync's
+    // skills too low to be ranked on the hiscores: WikiSync has the level
+    if (!hsOk && prev?.xp && Object.keys(prev.xp).length) Object.assign(xp, prev.xp);
+    if (ws?.levels) for (const s of SKILLS()) if (xp[s] == null) { const l = ws.levels[s]; if (l > 1) xp[s] = xpFor(s, l); }
+    if (!Object.keys(xp).length && !ws) {
+      $("#rsn").value = S.rsn || ""; $("#rsn2").value = S.rsn || ""; st.textContent = ""; busy(false);
+      toast(`Couldn't find "${typed}" on the Old School hiscores. Check the spelling, or the account may be new.`, true);
+      offerFresh(typed); return;
+    }
+    const firstTime = !(S.players || {})[typed.toLowerCase()] && (S.rsn || "").toLowerCase() !== typed.toLowerCase();
+    switchPlayer(typed); $("#rsn2").value = typed;
+    if (firstTime) S.mainStyle = guessStyle(xp);
+    if ($("#fresh-offer")) $("#fresh-offer").className = "";
+    if (!hsOk) toast("The OSRS hiscores didn't answer, so levels are from last time" + (ws ? " or WikiSync" : "") + ". Press Refresh stats to try again.", true);
+    S.imported = { at: r.fetched_at, xp, unranked: hsOk ? unranked : (prev?.unranked || []), accountType: r.account_type || prev?.accountType || "standard",
+      activities: hsOk ? Object.fromEntries((r.hiscores?.activities || []).filter(a => a.score > 0).map(a => [a.name, a.score])) : (prev?.activities || {}),
+      syncQuests: ws?.quests || null, diaries: ws?.achievement_diaries || null, syncAt: ws?.timestamp || null,
+      ca: ws?.combat_achievements ?? null, clog: ws?.collectionLogItemCount ?? null, sources: r.sources };
+    save(); st.textContent = `Updated ${niceDate(r.fetched_at)}`; busy(false);
+    refresh(); if (hsOk) toast(`Loaded ${typed}${ws ? " (with WikiSync quests and diaries)" : ""}.`);
+  } catch (e) { console.error(e); st.textContent = ""; busy(false); $("#rsn").value = S.rsn || ""; toast("Couldn't reach the hiscores right now. Try again in a minute.", true); }
+}
+function guessStyle(xp) {
+  const v = { Melee: Math.max(xp.Attack || 0, xp.Strength || 0), Ranged: xp.Ranged || 0, Magic: xp.Magic || 0 };
+  return Object.entries(v).sort((a, b) => b[1] - a[1])[0][0];
+}
+function offerFresh(name) {
+  let t = $("#fresh-offer"); if (!t) { t = document.createElement("div"); t.id = "fresh-offer"; document.body.appendChild(t); }
+  t.innerHTML = `<div><b>New account?</b> New accounts don't show on the hiscores until they've trained a bit. You can start <b>${esc(name)}</b> from level 1 with no quests done, and press Refresh stats once it shows up.</div>
+    <div class="toolbar"><button class="btn gold" id="fresh-yes">Start ${esc(name)} as a new account</button><button class="btn" id="fresh-no">No, I mistyped it</button></div>`;
+  t.className = "show";
+  $("#fresh-no").onclick = () => { t.className = ""; $("#rsn").focus(); };
+  $("#fresh-yes").onclick = () => {
+    t.className = ""; switchPlayer(name); $("#rsn").value = name; $("#rsn2").value = name;
+    S.imported = { at: new Date().toISOString(), xp: {}, unranked: SKILLS(), accountType: "standard", activities: {}, syncQuests: null, diaries: null, fresh: true, sources: {} };
+    save(); refresh(); toast(`Tracking ${name} from level 1.`);
+  };
+}
+function toast(msg, bad) {
+  let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
+  t.textContent = msg; t.className = bad ? "show bad" : "show"; clearTimeout(toast._t); toast._t = setTimeout(() => t.className = "", bad ? 7000 : 2800);
+}
+function busy(on) {
+  for (const id of ["#btn-load", "#btn-import", "#btn-load2"]) { const b = $(id); if (b) b.disabled = on; }
+  const l = $("#btn-load"); if (l) l.textContent = on ? "Loading…" : "Load";
+}
+function niceDate(v) {
+  if (!v) return "";
+  const d = new Date(/T|Z|\+/.test(v) ? v : v.replace(" ", "T") + "Z");
+  if (isNaN(d)) return v;
+  return d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
+/* ---------------- goals ---------------- */
+const PHASES = { 1: "Phase 1 · Early game", 2: "Phase 2 · Mid game", 3: "Phase 3 · Late game", 4: "Phase 4 · Max cape and beyond" };
+function allGoals() {
+  const fix = g => Object.assign({}, g, { phase: S.goalPhase[g.id] ?? g.phase ?? 2 });
+  return D.goals.goals.map(fix).concat(S.customGoals.map(fix));
+}
+function activeGoals() { return allGoals().filter(g => !S.goalsDisabled[g.id]).sort((a, b) => a.phase - b.phase); }
+const goalById = id => allGoals().find(g => g.id === id);
+const AUTO_REQ_TYPES = ["quest", "skill", "qp", "all_quests", "max_skills"];
+function isManualReq(r) { return !AUTO_REQ_TYPES.includes(r.type); }
+function reqMet(g, r, i, lv = realLevel) {
+  const k = g.id + ":" + i;
+  switch (r.type) {
+    case "quest": return questDone(r.name);
+    case "skill": return lv(r.skill) >= r.level;
+    case "qp": return qpNow() >= r.amount;
+    case "all_quests": return QUEST_LIST().every(q => questDone(q.name));
+    case "max_skills": return SKILLS().every(s => lv(s) >= 99);
+    case "kc": return S.reqDone[k] ?? ((S.imported?.activities?.[r.activity] || 0) > 0);
+    case "diary": return diaryDone(r.area, r.tier);
+    default: return S.reqDone[k] ?? (g.infer_quest ? questDone(g.infer_quest) || questStarted(g.infer_quest) : false);
+  }
+}
+// How a tick-yourself requirement was worked out, if it was.
+function inferReq(g, r) {
+  if (r.type === "kc" && (S.imported?.activities?.[r.activity] || 0) > 0) return `${fmt(S.imported.activities[r.activity])} ${r.activity} on the hiscores`;
+  if (r.type === "diary" && S.imported?.diaries?.[r.area]?.[r.tier]?.complete) return "from WikiSync";
+  if (r.type === "manual" && g.infer_quest && (questDone(g.infer_quest) || questStarted(g.infer_quest))) return `${g.infer_quest} ${questDone(g.infer_quest) ? "done" : "started"}`;
+  return null;
+}
+function manualTodo(g) {
+  return (g.requires || []).map((r, i) => ({ r, i, k: r.type === "diary" ? `diary:${r.area}:${r.tier}` : `${g.id}:${i}` }))
+    .filter(x => isManualReq(x.r) && !reqMet(g, x.r, x.i));
+}
+function goalMet(g, lv = realLevel) { if (S.goalsDone[g.id]) return true; return (g.requires || []).every((r, i) => reqMet(g, r, i, lv)); }
+function goalQuests(g) {
+  let qs = [];
+  for (const r of g.requires || []) {
+    if (r.type === "quest") qs.push(r.name);
+    if (r.type === "all_quests") qs = qs.concat(QUEST_LIST().map(q => q.name));
+  }
+  return qs;
+}
+function questClosure(name, out, seen) {
+  const q = D.quests.quests[name]; if (!q || seen.has(name)) return; seen.add(name);
+  const kids = [...q.prereq_quests, ...(q.partial_prereqs || [])].filter(k => D.quests.quests[k]).sort((a, b) => (D.quests.quests[a].order ?? 9999) - (D.quests.quests[b].order ?? 9999));
+  for (const k of kids) questClosure(k, out, seen);
+  out.push(name);
+}
+const goalSkillReqs = g => (g.requires || []).filter(r => r.type === "skill");
+
+/* ---------------- route: the wiki's Optimal quest guide, row by row ---------------- */
+function guideKey() { return S.guideChoice === "regular" || S.guideChoice === "ironman" ? S.guideChoice : isIron() ? "ironman" : "regular"; }
+const DIARY_RE = /^(Easy|Medium|Hard|Elite) (.+) Diary$/;
+function rowKey(r) { return "row:" + (r.id || r.label); }
+let ASSUMED = {};
+function activityDone(r) {
+  const k = rowKey(r);
+  if (S.actDone[k] != null) return S.actDone[k];
+  if (ASSUMED[k]) return true;
+  const m = (r.label || "").match(DIARY_RE); if (m) return diaryDone(m[2], m[1]);
+  if (/^All Easy Achievement Diaries/i.test(r.label)) return ["Ardougne", "Desert", "Falador", "Fremennik", "Kandarin", "Karamja", "Kourend & Kebos", "Lumbridge & Draynor", "Morytania", "Varrock", "Western Provinces", "Wilderness"].every(a => diaryDone(a, "Easy"));
+  if (r.page && D.quests.quests[r.page] && r.partial) return questDone(r.page) || questStarted(r.page);
+  if (r.page && D.quests.quests[r.page]) return questDone(r.page);
+  return false;
+}
+function activityWhy(r) {
+  const k = rowKey(r);
+  if (S.actDone[k] != null) return S.actDone[k] ? `<span class="tag manual-done">ticked by you</span>` : "";
+  if (ASSUMED[k]) return `<span class="tag auto" title="Most of the quests that come after this in the guide are done, so this is assumed done. Untick it if not.">auto · later quests done</span>`;
+  const m = (r.label || "").match(DIARY_RE); if (m && diaryDone(m[2], m[1])) return `<span class="tag sync">synced</span>`;
+  if (r.page && D.quests.quests[r.page] && activityDone(r)) return `<span class="tag auto">auto · ${esc(r.page)} ${questDone(r.page) ? "done" : "started"}</span>`;
+  return "";
+}
+function baseSteps() {
+  const rows = D.quests.route[guideKey()] || [], Q = D.quests.quests;
+  const out = []; let pending = [];
+  for (const r of rows) {
+    if (r.type === "train") { pending.push({ skill: r.skill, level: r.level, guide: true, why: r.why }); continue; }
+    if (r.type === "note") { out.push({ kind: "info", text: r.text, guideTrain: pending }); pending = []; continue; }
+    const isQ = r.page && Q[r.page] && !r.partial && Q[r.page].type !== "miniquest" || (r.page && Q[r.page]?.type === "miniquest" && !r.partial);
+    out.push(isQ ? { kind: "quest", name: r.page, row: r, guideTrain: pending } : { kind: "act", row: r, key: rowKey(r), guideTrain: pending });
+    pending = [];
+  }
+  // quests the guide doesn't list (rare): after the guide
+  const listed = new Set(out.filter(s => s.kind === "quest").map(s => s.name));
+  for (const q of QUEST_LIST()) if (!listed.has(q.name) && q.name !== "Recipe for Disaster") out.push({ kind: "quest", name: q.name, row: null, guideTrain: [], extra: true });
+  if (pending.length) out.push({ kind: "info", text: "Finish the guide's training", guideTrain: pending });
+  return out;
+}
+/* Phases: each phase ends at the guide row of the last quest its goals need (Barrows gloves → RFD, and so on).
+   Every guide row up to there belongs to that phase. Each goal sits right after its own last quest, kept inside its
+   phase; goals with no quests (Graceful, Fire cape) sit at the end of their phase. */
+function routeBase() {
+  const steps = baseSteps(), goals = activeGoals();
+  // Steps nothing can see (unlocks, miniquests, diaries without WikiSync): if 8 of the next 10 quests in the
+  // guide are finished, assume this one is too.
+  ASSUMED = {};
+  steps.forEach((st, i) => {
+    if (st.kind !== "act") return;
+    if (DIARY_RE.test(st.row.label) && S.imported?.diaries) return;
+    if (st.row.page && D.quests.quests[st.row.page]) return;
+    const later = steps.slice(i + 1).filter(x => x.kind === "quest" && !x.extra).slice(0, 10);
+    if (later.length >= 5 && later.filter(x => questDone(x.name)).length >= Math.ceil(later.length * 0.8)) ASSUMED[st.key] = true;
+  });
+  const pos = {}; steps.forEach((st, i) => { if (st.kind === "quest" && pos[st.name] == null) pos[st.name] = i; });
+  const gpos = g => { const order = [], seen = new Set(); for (const qn of goalQuests(g)) questClosure(qn, order, seen);
+    const ps = order.map(q => pos[q]).filter(x => x != null); return ps.length ? Math.max(...ps) : null; };
+  const at = {}; goals.forEach(g => at[g.id] = gpos(g));
+  const end = { 0: -1 };
+  for (const p of [1, 2, 3, 4]) { const ps = goals.filter(g => g.phase === p && at[g.id] != null).map(g => at[g.id]); end[p] = Math.max(end[p - 1], ...ps); }
+  end[4] = Math.max(end[4], steps.length - 1);
+  for (const g of goals) { const p = g.phase; at[g.id] = Math.min(Math.max(at[g.id] ?? end[p], end[p - 1]), end[p]); }
+  const byAt = {}; goals.forEach((g, i) => (byAt[at[g.id]] = byAt[at[g.id]] || []).push(g));
+  const base = [];
+  const put = i => (byAt[i] || []).forEach(g => base.push({ kind: "goal", id: g.id, guideTrain: [], phase: g.phase }));
+  put(-1);
+  steps.forEach((st, i) => { st.phase = [1, 2, 3, 4].find(p => i <= end[p]) || 4; base.push(st); put(i); });
+  return base;
+}
+function questReqs(q) { return (q.skill_reqs || []).filter(r => !r.ironman || isIron()); }
+function buildRoute() {
+  const sim = Object.assign({}, XP), base = routeBase(), steps = [];
+  const lv = sk => lvlFor(sk, sim[sk]);
+  let qp = qpNow();
+  base.forEach((st, idx) => {
+    st.idx = idx;
+    const done = st.kind === "quest" ? questDone(st.name) : st.kind === "act" ? activityDone(st.row) : st.kind === "goal" ? goalMet(goalById(st.id)) : false;
+    const own = st.kind === "quest" ? questReqs(D.quests.quests[st.name]) : st.kind === "goal" ? goalSkillReqs(goalById(st.id)) : [];
+    const reqs = own.concat(st.guideTrain || []);
+    const train = [];
+    if (!done || st.kind === "info") for (const r of st.guideTrain || []) {
+      const have = lv(r.skill);
+      if (have < r.level) { train.push({ skill: r.skill, from: have, to: r.level, xp: xpFor(r.skill, r.level) - sim[r.skill], fromXp: sim[r.skill], guide: true, why: r.why }); sim[r.skill] = xpFor(r.skill, r.level); }
+    }
+    if (!done) for (const r of own) {
+      const have = lv(r.skill);
+      if (have < r.level) { train.push({ skill: r.skill, from: have, to: r.level, xp: xpFor(r.skill, r.level) - sim[r.skill], fromXp: sim[r.skill], boostable: r.boostable }); sim[r.skill] = xpFor(r.skill, r.level); }
+    }
+    const before = Object.fromEntries(SKILLS().map(k => [k, lv(k)]));
+    st.reqs = reqs; st.train = train; st.qpBefore = qp;
+    const rowXp = st.row?.xp || (st.kind === "quest" ? D.quests.quests[st.name].xp : {}) || {};
+    st.questXp = done ? {} : rowXp;
+    if (!done) for (const [k, x] of Object.entries(rowXp)) sim[k] = (sim[k] || 0) + x;
+    if (st.kind === "quest" && !done) qp += D.quests.quests[st.name].qp || 0;
+    st.after = SKILLS().filter(k => lv(k) !== before[k]).map(k => [k, lv(k)]);
+    if (st.kind === "info") st.status = train.length ? "yellow" : "green";
+    else if (done) st.status = "green";
+    else if (st.kind === "quest") { const q = D.quests.quests[st.name]; st.status = q.prereq_quests.every(questDone) && questReqs(q).every(r => realLevel(r.skill) >= r.level) && (!q.qp_req || qpNow() >= q.qp_req) ? "yellow" : "red"; }
+    else if (st.kind === "goal") { const g = goalById(st.id); st.status = goalSkillReqs(g).every(r => realLevel(r.skill) >= r.level) && goalQuests(g).every(questDone) ? "yellow" : "red"; }
+    else st.status = "yellow";
+    st.started = st.kind === "quest" && questStarted(st.name);
+    steps.push(st);
+  });
+  return { steps, sim };
+}
+
+/* ---------------- training hints from the wiki guides ---------------- */
+function guideSteps(sk) { const G = GUIDES[sk]; if (!G) return []; return G.cats.flatMap(c => c.steps.map(s => ({ ...s, cat: c.name }))); }
+function stepFor(sk, L) {
+  const G = GUIDES[sk]; if (!G) return null;
+  const cats = [...G.cats].sort((a, b) => (/fastest|recommended|starting/i.test(b.name) ? 1 : 0) - (/fastest|recommended|starting/i.test(a.name) ? 1 : 0));
+  for (const c of cats) { const s = c.steps.find(s => s.from != null && s.from <= L && (s.to == null || L < s.to)); if (s) return { ...s, cat: c.name }; }
+  return null;
+}
+function trainHint(t) {
+  const L = lvlFor(t.skill, t.fromXp ?? XP[t.skill]);
+  const s = stepFor(t.skill, L);
+  const G = GUIDES[t.skill];
+  return { method: s ? s.title.replace(/^Levels?\s*[\d–\-+ ]+:\s*/i, "") : G?.guide ? "See the " + G.guide + " guide" : "See the wiki training guide", url: s && G ? G.url + "#" + (s.anchor || "") : G?.url };
+}
+function afkOption(sk, lvl) {
+  const G = GUIDES[sk]; if (!G) return null;
+  const s = guideSteps(sk).filter(s => s.afk && s.from != null && s.from <= lvl && (s.to == null || lvl < s.to)).sort((a, b) => b.from - a.from)[0];
+  return s ? { method: s.title, wiki: G.url + "#" + (s.anchor || "") } : null;
+}
+
+/* ---------------- rendering ---------------- */
+function chipSkill(skill, level, okLevel, extra = "") {
+  return `<span class="chip ${okLevel >= level ? "ok" : "need"} ${extra}">${sIcon(skill)}${level} ${esc(skill)}</span>`;
+}
+function tip(e, html) { const t = $("#tooltip"); t.innerHTML = html; t.hidden = false; t.style.left = (e.clientX + 14) + "px"; t.style.top = (e.clientY + 14) + "px"; }
+function renderSkills() {
+  const el = $("#skills-grid");
+  el.innerHTML = SKILLS().map(s => {
+    const l = realLevel(s);
+    const cls = S.manualXp[s] != null && S.manualXp[s] !== "" ? "manual" : S.imported?.unranked?.includes(s) && S.imported?.xp?.[s] == null ? "unranked" : "";
+    return `<div class="skill ${cls}" data-skill="${s}">${sIcon(s)}<span class="lvl ${l >= 99 ? "max" : ""}">${l}</span></div>`;
+  }).join("") + `<div class="skill total">Total ${totalLevel()} · QP ${qpNow()}</div>`;
+  const I = S.imported || {}, acts = I.activities || {};
+  $(".infobox-head").innerHTML = "";
+  const kc = Object.entries(acts).filter(([k]) => !/^(Clue|League|Deadman|Bounty|LMS|PvP|Soul Wars|Colosseum Glory|Grid|Collections)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const extra = [];
+  if (I.ca != null) extra.push(["Combat achievements", I.ca]);
+  if (acts["Collections Logged"] || I.clog) extra.push(["Collection log", acts["Collections Logged"] || I.clog]);
+  if (acts["Clue Scrolls (all)"]) extra.push(["Clue scrolls", acts["Clue Scrolls (all)"]]);
+  $(".infobox-extra").innerHTML = (extra.length || kc.length) ? `<table class="small kc-table">${extra.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmt(v)}</td></tr>`).join("")}
+    ${kc.length ? `<tr><td colspan="2" class="muted">Most kills</td></tr>` + kc.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmt(v)}</td></tr>`).join("") : ""}</table>` : "";
+  $$(".skill[data-skill]", el).forEach(d => {
+    d.onmousemove = e => { const s = d.dataset.skill, x = XP[s], l = realLevel(s);
+      tip(e, `<b>${s}</b> ${l}<br>XP ${fmt(x)}<br>To ${Math.min(99, l + 1)}: ${fmt(Math.max(0, xpFor(s, Math.min(99, l + 1)) - x))}<br>To 99: ${fmt(Math.max(0, xpFor(s, 99) - x))}`); };
+    d.onmouseleave = () => $("#tooltip").hidden = true;
+    d.onclick = () => { S.trainSkill = d.dataset.skill; S.trainFrom = null; S.trainTo = Math.min(99, realLevel(d.dataset.skill) + 5); save(); showTab("training"); };
+  });
+}
+
+/* ---- Quest route ---- */
+function stepKey(s) { return s.kind === "quest" ? s.name : s.kind === "goal" ? s.id : s.kind === "act" ? s.key : "info:" + s.idx; }
+function renderRoute() {
+  ROUTE = buildRoute();
+  const byPhase = {}; ROUTE.steps.forEach(s => (byPhase[s.phase] = byPhase[s.phase] || []).push(s));
+  const phases = Object.keys(byPhase).map(Number).sort((a, b) => a - b);
+  const firstOpen = String(phases.find(p => byPhase[p].some(s => s.status !== "green")) ?? phases[0]);
+  const gk = guideKey();
+  let html = `<div class="toolbar">
+    <label title="Which version of the wiki's Optimal quest guide to follow">Guide <select id="guide-pick"><option value="auto" ${S.guideChoice === "auto" || !S.guideChoice ? "selected" : ""}>Match my account (${isIron() ? "Ironman" : "regular"})</option><option value="regular" ${S.guideChoice === "regular" ? "selected" : ""}>Optimal quest guide</option><option value="ironman" ${S.guideChoice === "ironman" ? "selected" : ""}>Optimal quest guide / Ironman</option></select></label>
+    <a href="${wurl(gk === "ironman" ? "Optimal quest guide/Ironman" : "Optimal quest guide")}" target="_blank" rel="noopener" class="small">Open the guide on the wiki ↗</a>
+    <a href="#" id="phases-all" class="small">Expand all</a> · <a href="#" id="phases-none" class="small">Collapse all</a>
+    <span class="muted small">Red = can't start yet · Yellow = ready · Green = done. Click a name for details.</span></div>`;
+  html += questChecklist();
+  for (const p of phases.map(String)) {
+    const st = byPhase[p]; const real = st.filter(s => s.kind !== "info"), done = real.filter(s => s.status === "green").length;
+    const isOpen = S.phaseOpen?.[p] ?? (p === firstOpen), cur = p === firstOpen;
+    html += `<div class="banner tier-banner phase-toggle ${cur ? "current" : ""} ${done === real.length ? "complete" : ""}" data-p="${p}"><span class="caret">${isOpen ? "▾" : "▸"}</span>
+      <span class="tier-num">${p}</span><div class="tier-title"><div class="eyebrow">${cur ? "You are here · " : ""}Phase ${p}</div><h2>${esc((PHASES[p] || "").split(" · ")[1] || "")}</h2></div>
+      <div class="xpbar"><div style="width:${(100 * done / Math.max(1, real.length)).toFixed(1)}%"></div><span>${done} / ${real.length}</span></div></div>`;
+    if (!isOpen) continue;
+    const tr = {};
+    st.forEach(s => { if (s.status === "green" && s.kind !== "info") return;
+      for (const t of s.train) { const e = tr[t.skill] = tr[t.skill] || { skill: t.skill, from: realLevel(t.skill), first: t.from, firstXp: t.fromXp, to: t.to, xp: 0, quest: 0 }; e.xp += t.xp; e.to = Math.max(e.to, t.to); } });
+    st.forEach(s => { for (const [k, x] of Object.entries(s.questXp || {})) if (tr[k]) tr[k].quest += x; });
+    const trl = Object.values(tr);
+    if (trl.length) html += `<details class="panel card train-panel" open><summary><h3 style="display:inline">Train yourself this phase</h3> <span class="small muted">(${trl.length} skills; quest XP is already counted)</span></summary>
+      <table><tr><th>Skill</th><th>Now → needed</th><th class="num">From quests</th><th class="num">You train</th><th>Start with (wiki guide)</th></tr>` +
+      trl.map(t => { const h = trainHint({ skill: t.skill, fromXp: t.firstXp });
+        return `<tr><td>${sIcon(t.skill)}${t.skill}</td><td>${t.from} → ${t.to}</td><td class="num good">${fmt(t.quest)} xp</td><td class="num">${fmt(t.xp)} xp</td><td><a href="#" class="train-link" data-skill="${t.skill}" data-to="${t.to}" data-from="${t.first}">${esc(h.method)}</a></td></tr>`; }).join("") + `</table></details>`;
+    html += `<div class="panel quest-table"><div class="row row-head"><span>✓</span><span>Step</span><span>Levels after</span></div>` + st.map(x => trainRows(x) + rowHtml(x)).join("") + `</div>`;
+  }
+  $("#view").innerHTML = html;
+  bindRoute();
+}
+function trainRows(s) {
+  if (s.status === "green" && s.kind !== "info") return "";
+  return s.train.map(t => {
+    const h = trainHint(t), done = realLevel(t.skill) >= t.to;
+    return `<div class="row train-row ${done ? "status-green" : ""}"><span class="tr-icon">⚒</span>
+      <div>Train ${sIcon(t.skill)}<b>${t.skill}</b> ${t.from} → ${t.to} <span class="muted">(~${fmt(t.xp)} xp${t.boostable ? ", boostable" : ""}${t.guide ? ", the guide's step" : ""}${t.why ? " " + esc(t.why) : ""})</span>
+        · <a href="#" class="train-link" data-skill="${t.skill}" data-to="${t.to}" data-from="${t.from}">${esc(h.method)}</a></div>
+      <div class="after">${sIcon(t.skill)}${t.to}</div></div>`;
+  }).join("");
+}
+function afterHtml(s) { return s.after.map(([k, l]) => `<span class="after-i" title="${k} will be ${l} after this step">${sIcon(k)}${k} ${l}</span>`).join(" "); }
+function rowHtml(s) {
+  const key = stepKey(s), open = S.openRows[key] ? "open" : "";
+  const upTo = `<a href="#" class="mark-upto" data-i="${s.idx}" title="Tick every quest and step above this one, and this one">✔ Done everything up to here</a>`;
+  if (s.kind === "info") return `<div class="row info-row"><span class="tr-icon">ℹ</span><div>${esc(s.text)}</div><div class="after"></div></div>`;
+  if (s.kind === "quest") {
+    const q = D.quests.quests[s.name], r = s.row || {};
+    const chips = questReqs(q).map(x => chipSkill(x.skill, x.level, realLevel(x.skill), x.boostable ? "boost" : "") + (x.boostable ? `<span class="small muted">boostable</span>` : "")).join("") +
+      (q.qp_req ? `<span class="chip ${s.qpBefore >= q.qp_req ? "ok" : "need"}"><img src="${iconFile("Quest point icon.png")}">${q.qp_req} QP</span>` : "") +
+      (q.combat_req ? `<span class="chip">${sIcon("Combat")}${q.combat_req} Combat</span>` : "");
+    const xp = Object.entries(r.xp || q.xp || {}).map(([k, x]) => `${sIcon(k)}${fmt(x)} ${k}`).join(", ");
+    const qol = (q.unlocks || []).filter(u => u.qol);
+    return `<div class="row status-${s.status} ${open}" data-key="${esc(key)}">
+      <input type="checkbox" class="qdone" data-q="${esc(s.name)}" ${s.status === "green" ? "checked" : ""} title="Mark done">
+      <div><span class="qname toggle">${esc(s.name.replace(/^Recipe for Disaster\//, "RFD: "))}</span><a class="qlink" href="${q.quick_guide}" target="_blank" rel="noopener">Guide ↗</a><a class="qlink" href="${q.wiki}" target="_blank" rel="noopener">Wiki ↗</a>${whyDone(s.name)}${s.started ? `<span class="tag prog">started</span>` : ""}${qol.length ? `<span class="tag qol" title="${esc(qol.map(u => u.text).join(" · "))}">QoL</span>` : ""} <span class="small muted">${esc(q.difficulty || "")}${q.type !== "quest" ? " · " + q.type : ""}${s.extra ? " · not in the guide" : ""}</span>
+        <img class="icon" src="${iconFile("Quest point icon.png")}" style="width:14px;height:14px;margin-left:6px">${q.qp}
+        <div class="chips">${chips}</div></div>
+      <div class="after">${afterHtml(s)}</div>
+      <div class="details">${q.prereq_quests.length ? "Needs: " + q.prereq_quests.map(n => `<span class="${questDone(n) ? "good" : "warn"}">${esc(n)}</span>`).join(", ") + "<br>" : ""}
+        ${q.partial_prereqs?.length ? "Started: " + q.partial_prereqs.map(esc).join(", ") + "<br>" : ""}
+        ${q.other_reqs.length ? "Also: " + esc(q.other_reqs.join("; ")) + "<br>" : ""}
+        ${xp ? `<b>XP in this guide:</b> ${xp}<br>` : ""}${r.note ? `<i>Guide: ${esc(r.note)}</i><br>` : ""}
+        ${qol.length ? `<div class="unlocks"><b>Notable unlocks:</b> ${qol.map(u => `<span class="qol-text">★ ${esc(u.text)}</span>`).join(" · ")}</div>` : ""}
+        <a href="#" class="mark-tree" data-q="${esc(s.name)}">Mark this and all its prerequisites done</a> · ${upTo}</div></div>`;
+  }
+  if (s.kind === "act") {
+    const r = s.row;
+    return `<div class="row status-${s.status} ${open}" data-key="${esc(key)}">
+      <input type="checkbox" class="actdone" data-k="${esc(s.key)}" ${s.status === "green" ? "checked" : ""} title="Tick when done">
+      <div><span class="qname toggle">${esc(r.label.replace(/\n/g, " · "))}</span>${r.page ? `<a class="qlink" href="${wurl(r.page)}" target="_blank" rel="noopener">Wiki ↗</a>` : ""}${activityWhy(r)}${s.status !== "green" && !DIARY_RE.test(r.label) ? `<span class="tag manual" title="The site can't see this; tick it when done">✋ tick yourself</span>` : ""}
+        <span class="small muted">${esc(r.location || "")}</span></div>
+      <div class="after">${afterHtml(s)}</div>
+      <div class="details">${r.note ? `<i>Guide: ${esc(r.note)}</i><br>` : ""}${Object.keys(r.xp || {}).length ? `<b>XP in this guide:</b> ${Object.entries(r.xp).map(([k, x]) => `${sIcon(k)}${fmt(x)} ${k}`).join(", ")}<br>` : ""}${upTo}</div></div>`;
+  }
+  const g = goalById(s.id);
+  const reqs = (g.requires || []).map((r, i) => {
+    const met = reqMet(g, r, i);
+    let txt;
+    if (r.type === "quest") txt = `Quest: ${wikiLink(r.name)}`;
+    else if (r.type === "skill") txt = `${sIcon(r.skill)}${r.level} ${r.skill}`;
+    else if (r.type === "all_quests") { const all = QUEST_LIST(); txt = `All quests (${all.filter(q => questDone(q.name)).length}/${all.length})`; }
+    else if (r.type === "max_skills") txt = `99 in all ${SKILLS().length} skills (${SKILLS().filter(k => realLevel(k) >= 99).length} done)`;
+    else txt = esc(r.text) + (r.wiki ? ` <a href="${r.wiki}" target="_blank" rel="noopener">wiki</a>` : "");
+    const manual = isManualReq(r), k = r.type === "diary" ? `diary:${r.area}:${r.tier}` : `${g.id}:${i}`, inf = manual ? inferReq(g, r) : null, ticked = S.reqDone[k] != null;
+    const badge = !manual ? "" : ticked ? `<span class="tag manual-done">ticked by you</span>` : inf ? `<span class="tag auto">auto · ${esc(inf)}</span>` : `<span class="tag manual" title="The site can't see this, so tick it yourself">✋ tick yourself</span>`;
+    return `<div>${manual ? `<input type="checkbox" class="reqdone" data-k="${k}" ${met ? "checked" : ""}>` : met ? "✔" : "✘"} ${txt} ${badge}</div>`;
+  }).join("");
+  const todo = manualTodo(g).length;
+  return `<div class="row status-${s.status} ${open} ${g.challenge ? "challenge" : ""}" data-key="${esc(key)}">
+    <input type="checkbox" class="gdone" data-g="${g.id}" ${s.status === "green" ? "checked" : ""} title="Mark goal done">
+    <div><span class="qname toggle cinzel">★ ${esc(g.title)}</span>${g.priority ? `<span class="tag prio">priority</span>` : ""}${g.qol ? `<span class="tag qol">QoL</span>` : ""}${g.challenge ? `<span class="tag combat">combat challenge</span>` : ""}${s.status !== "green" && todo ? `<span class="tag manual">✋ ${todo} to tick</span>` : ""}
+      <div class="details">${reqs}${g.wiki ? `<a href="${g.wiki}" target="_blank" rel="noopener">Wiki</a>` : ""}</div></div>
+    <div class="after">${afterHtml(s)}</div></div>`;
+}
+function questChecklist() {
+  const all = Object.values(D.quests.quests).filter(q => !q.removed && q.name !== "Recipe for Disaster").sort((a, b) => a.name.localeCompare(b.name));
+  const done = all.filter(q => questDone(q.name)).length;
+  const src = hasSync() ? `Filled in from WikiSync (${niceDate(S.imported.syncAt)}), boss kills and your ticks.` : `No WikiSync data for this account, so tick quests yourself (boss kills fill in some). <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync</a> ticks them for you.`;
+  return `<details class="panel card" id="qchecklist" ${S.checklistOpen ? "open" : ""}><summary>Quest checklist (${done}/${all.length} done). ${src}</summary>
+    <div class="toolbar" style="margin-top:8px"><input id="qsearch" placeholder="Search quests…" style="width:260px" value="${esc(S.qsearch || "")}"><span id="qmsg" class="small good"></span><span class="small muted">"＋prereqs" ticks the quest and everything it needs. Your ticks win over everything else.</span></div>
+    <div id="qlist" style="max-height:340px;overflow:auto;columns:2 300px">${all.map(q => `<div class="qitem" data-n="${esc(q.name.toLowerCase())}"><label><input type="checkbox" class="qdone" data-q="${esc(q.name)}" ${questDone(q.name) ? "checked" : ""}> ${esc(q.name)}</label> <a href="#" class="mark-tree small" data-q="${esc(q.name)}">＋prereqs</a></div>`).join("")}</div></details>`;
+}
+function markTree(name) {
+  const out = []; questClosure(name, out, new Set());
+  const newly = out.filter(n => !questDone(n));
+  out.forEach(n => S.manualQuests[n] = true); S.checklistOpen = true; save(); refresh();
+  toast(newly.length ? `Marked ${newly.length} quest${newly.length > 1 ? "s" : ""} done.` : `${name} and its prerequisites were already done.`);
+}
+function markUpTo(i) {
+  const steps = (ROUTE || buildRoute()).steps; let n = 0;
+  for (const s of steps) {
+    if (s.idx > i) break;
+    if (s.kind === "quest" && !questDone(s.name)) { S.manualQuests[s.name] = true; n++; }
+    if (s.kind === "act" && !activityDone(s.row)) { S.actDone[s.key] = true; n++; }
+  }
+  save(); refresh(); toast(`Ticked ${n} step${n === 1 ? "" : "s"}.`);
+}
+function bindRoute() {
+  $$(".phase-toggle").forEach(b => b.onclick = () => { const p = b.dataset.p; S.phaseOpen = S.phaseOpen || {}; S.phaseOpen[p] = !b.querySelector(".caret").textContent.includes("▾"); save(); renderRoute(); });
+  const setAll = v => e => { e.preventDefault(); S.phaseOpen = { 1: v, 2: v, 3: v, 4: v }; save(); renderRoute(); };
+  $("#phases-all").onclick = setAll(true); $("#phases-none").onclick = setAll(false);
+  $("#guide-pick").onchange = e => { S.guideChoice = e.target.value; save(); renderRoute(); };
+  $$(".toggle").forEach(t => t.onclick = () => { const r = t.closest(".row"); r.classList.toggle("open"); S.openRows[r.dataset.key] = r.classList.contains("open"); save(); });
+  $$(".qdone").forEach(c => c.onchange = () => { S.manualQuests[c.dataset.q] = c.checked; save(); refresh(); });
+  $$(".actdone").forEach(c => c.onchange = () => { S.actDone[c.dataset.k] = c.checked; save(); refresh(); });
+  $$(".gdone").forEach(c => c.onchange = () => { S.goalsDone[c.dataset.g] = c.checked; save(); refresh(); });
+  $$(".reqdone").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
+  $$(".mark-tree").forEach(a => a.onclick = e => { e.preventDefault(); markTree(a.dataset.q); });
+  $$(".mark-upto").forEach(a => a.onclick = e => { e.preventDefault(); if (confirm("Tick every quest and step up to and including this one?")) markUpTo(+a.dataset.i); });
+  $$(".train-link").forEach(a => a.onclick = e => { e.preventDefault(); S.trainSkill = a.dataset.skill; S.trainTo = +a.dataset.to; S.trainFrom = a.dataset.from ? +a.dataset.from : null; save(); showTab("training"); });
+  const qs = $("#qsearch");
+  if (qs) { qs.oninput = () => { S.qsearch = qs.value; const t = qs.value.toLowerCase(); $$(".qitem").forEach(d => d.style.display = d.dataset.n.includes(t) ? "" : "none"); }; qs.oninput(); }
+  const qc = $("#qchecklist"); if (qc) qc.ontoggle = () => { S.checklistOpen = qc.open; save(); };
+}
+
+function defaultTrainSkill() {
+  const st = (ROUTE?.steps || []).find(x => x.status !== "green" && x.train?.length);
+  if (st) { S.trainTo = S.trainTo || st.train[0].to; return st.train[0].skill; }
+  return [...SKILLS()].sort((a, b) => (XP[a] || 0) - (XP[b] || 0))[0] || "Attack";
+}
+/* ---- Training: each skill's wiki training guide, step by step (same layout as Path to Max RS3) ---- */
+const num = t => { if (t == null) return null; const m = String(t).replace(/−/g, "-").replace(/,/g, "").match(/-?\d+(\.\d+)?\s*[kmb]?/i); if (!m) return null;
+  let v = parseFloat(m[0]); const u = m[0].slice(-1).toLowerCase(); if (u === "k") v *= 1e3; else if (u === "m") v *= 1e6; else if (u === "b") v *= 1e9; return v; };
+const lvlRange = t => { const m = String(t || "").match(/(\d+)\s*(?:[–\-]\s*(\d+))?/); return m ? [+m[1], m[2] ? +m[2] : null] : [null, null]; };
+// Which column of a guide table holds what (by its heading text).
+function guideCols(head, rows = []) {
+  const h = head.map(x => (x || "").toLowerCase()), find = f => h.findIndex(f);
+  const lvl = find(x => /^levels?\b|level req|^lvl|^range$|^level$/.test(x)) >= 0 ? find(x => /^levels?\b|level req|^lvl|^range$|^level$/.test(x)) : find(x => /level/.test(x) && !/combat|construction|slayer/.test(x));
+  const xph = find(x => /(xp|exp|experience).*(hour|\/h|hr)|(hour|hr).*(xp|exp)|^xp\/h|xp rate/.test(x) && !/gp|profit|cost|coin/.test(x));
+  const each = find((x, i) => i !== xph && /^(base )?(xp|exp|experience)\b|xp (per|each)|experience (per|each)|xp\/(action|item|log|ore|gem|bar)/.test(x) && !/hour|\/h|hr|gp|profit|cost|total/.test(x));
+  const gpxp = find(x => /(gp|profit|cost|coins).*\/\s*xp|gp\/xp|per xp/.test(x));
+  const textCol = i => rows.length && rows.filter(r => r[i] && !/^[\d.,\s–\-−\/+%]+$/.test(r[i])).length >= rows.length / 2;
+  const name = h.findIndex((x, i) => i !== lvl && i !== xph && i !== each && i !== gpxp && !/price|cost|profit|xp|exp|hour|volume|limit|time|image|icon|picture/.test(x) && (!rows.length || textCol(i)));
+  return { lvl, xph, each, gpxp, name };
+}
+// The XP/hour a step's text states, e.g. "around 5,000 experience an hour" or "60k xp/h".
+function statedRate(texts) {
+  for (const t of texts) {
+    const m = t.match(/([\d.,]+\s*[km]?)\s*(?:base\s*)?(?:experience|xp|exp)\s*(?:an|per|\/|each)\s*(?:hour|hr|h)\b/i) || t.match(/(?:experience|xp) rates? (?:of|around|up to|is)?\s*(?:about|around|roughly)?\s*([\d.,]+\s*[km]?)/i);
+    if (m) { const v = num(m[1]); if (v && v >= 500) return v; }
+  }
+  return null;
+}
+function stepState(st, L) {
+  if (st.from == null) return "info";
+  if (st.to != null && L >= st.to) return "done";
+  if (L >= st.from && (st.to == null || L < st.to)) return "here";
+  return L < st.from ? "later" : "info";
+}
+function renderTraining() {
+  ROUTE = ROUTE || buildRoute();
+  const sk = S.trainSkill || defaultTrainSkill();
+  const fromL = S.trainFrom ?? realLevel(sk);
+  const fromXp = S.trainFrom ? xpFor(sk, S.trainFrom) : XP[sk];
+  const to = Math.max(S.trainTo || Math.min(99, fromL + 5), fromL + 1);
+  const T = null;
+  const G = GUIDES[sk] || { guide: null, url: null, intro: [], cats: [] };
+  const mult = 1, iron = isIron();
+  const toXp = xpFor(sk, Math.min(to, 99));
+  // Tabs: the guide's own sections, plus an AFK tab built from steps the guide itself calls AFK.
+  const afkSteps = G.cats.flatMap(c => c.steps.filter(s => s.afk).map(s => ({ ...s, cat: c.name })));
+  const tabs = G.cats.map((c, i) => ({ key: "c" + i, name: c.name, steps: c.steps }));
+  tabs.push({ key: "afk", name: "AFK", steps: afkSteps, afk: true });
+  const covers = t => t.steps.some(s => stepState(s, fromL) === "here");
+  const want = S.trainTab?.[sk];
+  const tab = tabs.find(t => t.key === want) || tabs.find(t => !t.afk && covers(t)) || tabs[0];
+
+  const rowLvl = (c, r) => c.lvl >= 0 ? lvlRange(r[c.lvl]) : [null, null];
+  const usableRow = (c, r) => { const [a] = rowLvl(c, r); return (a == null || a <= fromL) && ((c.each >= 0 && num(r[c.each])) || (c.xph >= 0 && num(r[c.xph]))); };
+  const tableHtml = (tb, pick) => {
+    const c = guideCols(tb.head, tb.rows);
+    return `<div class="tscroll"><table class="gtable"><tr>${tb.head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${tb.rows.map((r, i) => {
+      const lv = rowLvl(c, r)[0], locked = lv != null && lv > fromL;
+      return `<tr class="${i === pick ? "pick" : locked ? "locked" : ""}">${r.map((x, j) => `<td>${esc(x)}${i === pick && j === (c.name >= 0 ? c.name : 0) ? " ★" : ""}</td>`).join("")}</tr>`; }).join("")}</table></div>`;
+  };
+  // Pick the guide-table row to use at this level: the fastest XP/hour you can do, else the most XP each.
+  // A summary table split into level ranges: the row for your level. Otherwise the fastest row you can do.
+  const pickRow = tb => {
+    const c = guideCols(tb.head, tb.rows);
+    const band = tb.rows.findIndex(r => { const [a, b] = rowLvl(c, r); return a != null && b != null && a <= fromL && fromL < b; });
+    if (band >= 0) return band;
+    let best = -1, bv = -1;
+    tb.rows.forEach((r, i) => { if (!usableRow(c, r)) return;
+      const v = (c.xph >= 0 ? num(r[c.xph]) : null) ?? (c.each >= 0 ? num(r[c.each]) : null); if (v != null && v > bv) { bv = v; best = i; } });
+    return best;
+  };
+  const worked = (st, quiet) => {
+    const a = Math.max(fromXp, st.from ? xpFor(sk, st.from) : fromXp), b = Math.min(toXp, st.to ? xpFor(sk, Math.min(st.to, 99)) : toXp);
+    const need = Math.max(0, Math.round(b - a)); if (!need) return "";
+    const aL = lvlFor(sk, a), bL = lvlFor(sk, b);
+    const rows = [];
+    const tb = st.tables.find(t => { const c = guideCols(t.head, t.rows); return t.rows.some(r => usableRow(c, r)); });
+    if (tb) {
+      const c = guideCols(tb.head, tb.rows), pick = pickRow(tb);
+      const usable = tb.rows.map((r, i) => ({ r, i })).filter(({ r }) => usableRow(c, r))
+        .sort((x, y) => (x.i === pick ? -1 : y.i === pick ? 1 : 0) || ((num(y.r[c.xph]) || num(y.r[c.each]) || 0) - (num(x.r[c.xph]) || num(x.r[c.each]) || 0))).slice(0, 3);
+      for (const { r, i } of usable) {
+        const each = c.each >= 0 ? num(r[c.each]) : null, xph = c.xph >= 0 ? num(r[c.xph]) : null, gx = c.gpxp >= 0 ? num(r[c.gpxp]) : null;
+        const costCol = c.gpxp >= 0 && /cost/i.test(tb.head[c.gpxp]) && !/profit/i.test(tb.head[c.gpxp]);
+        const n = each ? Math.ceil(need / (each * mult)) : null, h = xph ? need / (xph * mult) : null, money = gx != null ? Math.round(need * (costCol ? -Math.abs(gx) : gx)) : null;
+        rows.push(`<tr class="${i === pick ? "pick" : ""}"><td><b>${esc(r[c.name >= 0 ? c.name : 0])}</b>${i === pick ? " ★" : ""}</td>
+          <td class="num">${n != null ? fmt(n) + `<div class="sum">${fmt(need)} ÷ ${each}${mult > 1 ? " × " + mult.toFixed(2) : ""}</div>` : "–"}</td>
+          <td class="num">${h != null ? hrs(h) + `<div class="sum">÷ ${fmt(xph)}/hour${mult > 1 ? " × " + mult.toFixed(2) : ""}</div>` : `<span class="sum">the guide gives no rate</span>`}</td>
+          <td class="num">${money != null ? `${money < 0 ? "costs " + gp(-money) : "earns " + gp(money)}<div class="sum">${fmt(need)} × ${gx} gp/xp</div>` : "–"}</td></tr>`);
+      }
+      if (rows.length) return `<div class="lbl calc">Worked out for you (${aL} → ${bL})</div><div class="calcbox"><div class="tscroll"><table><tr><th>${esc(tb.head[c.name >= 0 ? c.name : 0] || "Method")}</th><th class="num">How many</th><th class="num">Time at the guide's rate</th><th class="num">${iron ? "GE value (reference)" : "Cost / profit"}</th></tr>${rows.join("")}</table></div>
+        <div class="sum">${fmt(need)} XP needed in this step. ${mult > 1 ? `Includes your ticked boosts (+${Math.round((mult - 1) * 100)}%). ` : ""}Prices are the wiki's GE prices when the guide was read${iron ? " (for reference: ironmen can't use the GE)" : ""}.</div></div>`;
+    }
+    if (quiet) return "";
+    let rate = statedRate(st.text), from = "the guide's stated";
+    if (!rate) { // a summary table elsewhere in this section, split by level, may give the rate for this level
+      for (const t of tab.steps.flatMap(x => x.tables)) { const c = guideCols(t.head, t.rows); if (c.xph < 0) continue;
+        const r = t.rows.find(r => { const [a, b] = rowLvl(c, r); return a != null && b != null && a <= aL && aL < b; });
+        if (r && num(r[c.xph])) { rate = num(r[c.xph]); from = "the summary table's rate of"; break; } }
+    }
+    return `<div class="lbl calc">Worked out for you (${aL} → ${bL})</div><div class="calcbox">${fmt(need)} XP needed in this step. ${rate ? `At ${from} ${fmt(rate)} XP/hour${mult > 1 ? ` (× ${mult.toFixed(2)} boosts)` : ""}: <b>${hrs(need / (rate * mult))}</b>.` : "The guide gives no XP rate here, so no time estimate."}</div>`;
+  };
+  const stepHtml = st => {
+    const state = stepState(st, fromL), open = state === "here" || !tab.steps.some(x => x.from != null) && st === tab.steps[0];
+    const tag = { done: `<span class="tag t-done">done</span>`, here: `<span class="tag t-here">you are here · ${fromL}</span>`, later: `<span class="tag t-later">from ${st.from}</span>`, info: "" }[state];
+    const pick = st.tables.map(t => pickRow(t));
+    return `<details class="gstep ${state}" ${open ? "open" : ""}><summary><span class="gtitle">${esc(st.title)}</span>${tag}${st.afk ? `<span class="tag">AFK</span>` : ""}${st.cat ? `<span class="small muted">${esc(st.cat)}</span>` : ""}<a class="wl small" href="${G.url}#${encodeURIComponent(st.anchor || "")}" target="_blank" rel="noopener">Wiki section ↗</a></summary>
+      <div class="gbody">${st.text.length ? `<div class="lbl">The guide says</div><div class="quote">${st.text.map(t => `<p>${esc(t)}</p>`).join("")}</div>` : ""}
+      ${st.tables.map((t, i) => `<div class="lbl">The guide's table${state === "here" || state === "info" ? " (faded rows need a higher level; ★ = what you'd use now)" : ""}</div>${tableHtml(t, state === "done" || state === "later" ? -1 : pick[i])}`).join("")}
+      ${state === "here" || state === "later" && st.from < to ? worked(st) : state === "info" ? worked(st, true) : ""}</div></details>`;
+  };
+  const ladder = tab.steps.length ? tab.steps.map(stepHtml).join("")
+    : `<p class="small">${tab.afk ? `The wiki's ${esc(G.guide || sk + " training")} guide doesn't call any of its methods AFK. The Dashboard's AFK list shows other skills' AFK methods.` : "This section of the guide has no steps."}</p>`;
+  $("#view").innerHTML = `${ironNote()}<div class="panel card"><div class="toolbar">
+      <label>Skill <select id="tsk">${SKILLS().map(s => `<option ${s === sk ? "selected" : ""}>${s}</option>`).join("")}</select></label>
+      <label>From <input id="tfrom" type="number" min="1" max="98" value="${fromL}" style="width:64px"></label>
+      <label>To <input id="tto" type="number" min="2" max="99" value="${to}" style="width:64px"></label>
+      <span class="gsrc small">Source: <a href="${G.url || T?.guide_url}" target="_blank" rel="noopener">${esc(G.guide || T?.guide || "wiki guide")} ↗</a> · read from the wiki ${niceDate(D.meta?.built_at || "")}</span></div>
+      ${G.intro?.length ? `<div class="quote small">${esc(G.intro[0])}</div>` : ""}
+      <div class="gtabs">${tabs.map(t => `<button class="gtab ${t === tab ? "on" : ""}" data-k="${t.key}">${esc(t.name)}${t.afk ? ` (${afkSteps.length})` : covers(t) ? " •" : ""}</button>`).join("")}</div>
+      <div class="small muted">These tabs are the guide's own sections (• marks the ones with a step for your level). Text and tables come straight from the wiki; <span class="calc-word">blue boxes</span> are worked out for your account.</div></div>
+    <div class="gladder">${ladder}</div>
+    <div class="panel card">${questXpPanel(sk, fromL, to)}</div>
+    ${milestonePanel(sk)}`;
+  $$(".gtab").forEach(b => b.onclick = () => { S.trainTab = S.trainTab || {}; S.trainTab[sk] = b.dataset.k; save(); renderTraining(); });
+  $$(".ms-target").forEach(b => b.onclick = () => { S.trainTo = +b.dataset.l; save(); renderTraining(); });
+  $("#tsk").onchange = e => { S.trainSkill = e.target.value; S.trainFrom = null; S.trainTo = Math.min(99, realLevel(e.target.value) + 5); save(); renderTraining(); };
+  $("#tfrom").onchange = e => { S.trainFrom = +e.target.value === realLevel(sk) ? null : +e.target.value; save(); renderTraining(); };
+  $("#tto").onchange = e => { S.trainTo = +e.target.value; save(); renderTraining(); };
+
+}
+/* Next milestones: the levels in this skill that unlock something on the route (quest requirements,
+   goals and Adventure Guide steps), what each one unlocks, and how to get there. */
+function milestonePanel(sk) {
+  const L = realLevel(sk), by = {};
+  const add = (lvl, html) => { if (lvl > L && lvl <= 99) (by[lvl] = by[lvl] || []).push(html); };
+  for (const q of Object.values(D.quests.quests)) {
+    if (q.removed || questDone(q.name)) continue;
+    for (const r of questReqs(q)) if (r.skill === sk) add(r.level, `📜 Quest: <a href="${q.wiki}" target="_blank">${esc(q.name)}</a>${r.boostable ? ' <span class="small muted">(boostable)</span>' : ""}`);
+  }
+  for (const g of allGoals()) {
+    if (goalMet(g)) continue;
+    for (const r of goalSkillReqs(g)) if (r.skill === sk) add(r.level, `★ ${esc(g.title)}`);
+  }
+  const lvls = Object.keys(by).map(Number).sort((a, b) => a - b).slice(0, 6);
+  // quests you can do right now that give XP in this skill
+  const xpQuests = Object.values(D.quests.quests).filter(q => !q.removed && !questDone(q.name) &&
+      (q.xp?.[sk] || 0) > 0 &&
+      questReqs(q).every(r => realLevel(r.skill) >= r.level) && (q.prereq_quests || []).every(n => !D.quests.quests[n] || questDone(n)))
+    .map(q => ({ q, xp: q.xp[sk] })).sort((a, b) => b.xp - a.xp).slice(0, 6);
+  const rows = lvls.map(l => {
+    const need = Math.max(0, xpFor(sk, l) - XP[sk]), h = trainHint({ skill: sk, fromXp: XP[sk] });
+    return `<div class="ms"><div class="ms-head"><b>Level ${l}</b> <span class="small muted">${fmt(need)} xp to go</span>
+        <button class="btn small ms-target" data-l="${l}">Plan to ${l}</button></div>
+      <div class="small">${by[l].slice(0, 6).join("<br>")}${by[l].length > 6 ? `<br><span class="muted">…and ${by[l].length - 6} more</span>` : ""}</div>
+      <div class="small train">How: ${esc(h.method)}</div></div>`;
+  }).join("");
+  return `<div class="panel card milestones"><h3>${sIcon(sk)}Next ${sk} milestones</h3>
+    <div class="small muted">Levels that unlock a quest or goal you haven't done yet. You're ${L}.</div>
+    ${rows || `<div class="small">Nothing left on your route needs more ${sk}.</div>`}
+    ${xpQuests.length ? `<div class="small" style="margin-top:8px"><b>Quests you can do now that give ${sk} XP:</b><br>${xpQuests.map(x => `<a href="${x.q.wiki}" target="_blank">${esc(x.q.name)}</a> (${fmt(x.xp)} xp)`).join(" · ")}</div>` : ""}</div>`;
+}
+/* Quests on the route (progression-guide order) that give XP or reward lamps in this skill. */
+function routeQuestXp(sk) {
+  ROUTE = ROUTE || buildRoute();
+  const out = [];
+  for (const st of ROUTE.steps) {
+    if (st.status === "green") continue;
+    if (st.kind !== "quest" && st.kind !== "act") continue;
+    const q = st.kind === "quest" ? D.quests.quests[st.name] : { name: st.row.label, wiki: st.row.page ? wurl(st.row.page) : "#" };
+    const fixed = st.questXp?.[sk] || 0, lamp = 0;
+    if (fixed + lamp > 0) out.push({ st, q, fixed, lamp });
+  }
+  return out;
+}
+function questXpPanel(sk, fromL, to) {
+  const list = routeQuestXp(sk); if (!list.length) return "";
+  const tot = list.reduce((t, x) => t + x.fixed + x.lamp, 0), shown = list.slice(0, 10);
+  return `<div class="qxp"><b>📜 Quests and steps that give ${sk} XP, in Optimal quest guide order</b> <span class="small muted">(${fmt(tot)} xp in all${list.length > shown.length ? `, first ${shown.length} of ${list.length} shown` : ""}). Do these before training by hand.</span>
+    <ol class="small">${shown.map(x => `<li><a href="${x.q.wiki}" target="_blank">${esc(x.q.name)}</a> <span class="muted">· phase ${x.st.phase}</span> · ${x.fixed ? `${fmt(x.fixed)} xp` : ""}${x.fixed && x.lamp ? " + " : ""}${x.lamp ? `💡 lamp ${fmt(x.lamp)} xp` : ""}${x.st.status === "red" ? ` <span class="muted">(needs other steps first)</span>` : ""}</li>`).join("")}</ol></div>`;
+}
+function ironNote() {
+  return isIron() ? `<div class="panel card iron-note">${accountBadge()}<span><b>${ACCOUNT_TYPES[accountType()][0]}:</b> you can't use the Grand Exchange, so treat the guide's "buy" amounts as supplies to gather yourself. GE values are shown for reference only.</span></div>` : "";
+}
+
+/* ---- Max cape ---- */
+function maxPct() { let have = 0; for (const k of SKILLS()) have += Math.min(xpFor(k, 99), XP[k] || 0); return 100 * have / (SKILLS().length * xpFor("Attack", 99)); }
+function renderMax() {
+  const route = ROUTE || buildRoute();
+  const soon = new Set(route.steps.filter(s => s.status !== "green").slice(0, 60).flatMap(s => s.train.map(t => t.skill)));
+  const rows = SKILLS().map(s => { const x = XP[s], need = Math.max(0, xpFor(s, 99) - x); return { s, x, need, pct: Math.min(100, 100 * x / xpFor(s, 99)) }; });
+  const tot = rows.reduce((a, r) => a + r.need, 0);
+  const suggest = rows.filter(r => r.need).sort((a, b) => (soon.has(b.s) - soon.has(a.s)) || (a.x - b.x)).slice(0, 6);
+  const qs = QUEST_LIST(), qd = qs.filter(q => questDone(q.name)).length;
+  const areas = DIARY_AREAS, dd = areas.filter(a => diaryDone(a, "Elite")).length;
+  $("#view").innerHTML = `${ironNote()}<div class="banner"><img src="${iconFile("Max cape.png")}" style="height:34px" alt=""><h2>Max cape</h2><div class="xpbar"><div style="width:${maxPct().toFixed(1)}%"></div><span>${fmt(tot)} xp to go</span></div></div>
+    <div class="grid2"><div class="panel card"><h3>Totals</h3><p>XP left to 99 in every skill: <b>${fmt(tot)}</b><br>Skills at 99: <b>${rows.filter(r => !r.need).length} / ${rows.length}</b><br>Total level: <b>${totalLevel()} / ${99 * rows.length}</b></p>
+      <div class="small muted">The max cape needs 99 in all ${rows.length} skills, Sailing included. For methods, open a skill: the Training page follows that skill's wiki guide.</div></div>
+      <div class="panel card"><h3>Work on next</h3><div class="small muted">Skills your next route steps need come first, then your lowest.</div>${suggest.map(r => `<div>${sIcon(r.s)}<a href="#" class="go-train" data-s="${r.s}">${r.s}</a> ${realLevel(r.s)} ${soon.has(r.s) ? `<span class="tag prio">needed on the route</span>` : ""}</div>`).join("")}</div></div>
+    <div class="grid2"><div class="panel card"><h3><img src="${iconFile("Quest point cape.png")}" class="icon" alt="">Quest point cape</h3><p>${qd} / ${qs.length} quests · ${qpNow()} quest points</p><div class="xpbar"><div style="width:${(100 * qd / qs.length).toFixed(1)}%"></div></div></div>
+      <div class="panel card"><h3><img src="${iconFile("Achievement diary cape.png")}" class="icon" alt="">Achievement diary cape</h3><p>${dd} / ${areas.length} elite diaries${S.imported?.diaries ? "" : " <span class=\"small muted\">(tick them on Goals &amp; diaries, or use WikiSync)</span>"}</p><div class="xpbar"><div style="width:${(100 * dd / areas.length).toFixed(1)}%"></div></div></div></div>
+    <div class="panel card"><table><tr><th>Skill</th><th class="num">Level</th><th class="num">XP</th><th class="num">XP to 99</th><th>Progress</th><th></th></tr>
+    ${rows.map(r => `<tr><td>${sIcon(r.s)}<a href="#" class="go-train" data-s="${r.s}">${r.s}</a></td><td class="num">${realLevel(r.s)}</td><td class="num">${fmt(r.x)}</td><td class="num">${fmt(r.need)}</td>
+      <td style="min-width:140px"><div class="xpbar"><div style="width:${r.pct.toFixed(1)}%"></div><span>${r.pct.toFixed(1)}%</span></div></td><td class="small">${r.need ? `<a href="#" class="go-train" data-s="${r.s}">Training guide →</a>` : "✔ 99"}</td></tr>`).join("")}</table></div>`;
+  $$(".go-train").forEach(a => a.onclick = e => { e.preventDefault(); S.trainSkill = a.dataset.s; S.trainFrom = null; S.trainTo = 99; save(); showTab("training"); });
+}
+
+/* ---- Combat & bosses ---- */
+const price = n => D.prices[n]?.price;
+function renderCombat() {
+  const style = STYLE_SKILLS[S.mainStyle] ? S.mainStyle : "Melee";
+  const lvl = Math.min(...STYLE_SKILLS[style].map(realLevel));
+  const tiers = D.combat.gear[style] || [];
+  const cur = [...tiers].reverse().find(t => t.level <= lvl), nxt = tiers.find(t => t.level > lvl);
+  const list = t => t ? [...t.weapons, ...t.armour].map(it => `<div>${itemIcon(it)}${wikiLink(it)} <span class="small muted">${price(it) ? gp(price(it)) : D.prices[it] && !D.prices[it].tradeable ? "not on the GE" : ""}</span></div>`).join("") : "<i>None</i>";
+  const acts = S.imported?.activities || {};
+  const bosses = Object.entries(acts).filter(([k]) => !/^(Clue|League|Deadman|Bounty|LMS|PvP|Soul Wars|Colosseum Glory|Grid|Collections|Rifts)/.test(k)).sort((a, b) => b[1] - a[1]);
+  const clues = Object.entries(acts).filter(([k]) => /^Clue/.test(k));
+  $("#view").innerHTML = `<div class="toolbar"><span>Main style: <b>${style}</b> (change it in the sidebar). ${STYLE_SKILLS[style].join(" & ")} level used: ${lvl}.</span></div>
+    <div class="panel card">${COMBAT_SKILLS.map(s => `<span class="chip ok">${sIcon(s)}${realLevel(s)} ${s}</span>`).join(" ")}</div>
+    <div class="grid2"><div class="panel card"><h3>Your gear tier now (level ${cur?.level ?? "–"})</h3>${list(cur)}</div>
+      <div class="panel card"><h3>Next upgrade ${nxt ? `at level ${nxt.level}` : ""}</h3>${nxt ? list(nxt) : "<p>You're at the top of this ladder.</p>"}</div></div>
+    <h3 style="margin:14px 0 6px">Gear ladder for ${style}</h3>
+    <div class="small muted">A common upgrade path by ${STYLE_SKILLS[style].join(" & ")} level. This is this site's list, not a wiki guide; every item links to its wiki page for exact requirements (many also need Defence, quests or a boss drop). Prices are the OSRS Wiki's live GE prices${isIron() ? ", for reference only on an ironman" : ""}.</div>
+    <div class="panel card"><table class="ladder"><tr><th>Level</th><th>Weapon</th><th>Armour and extras</th><th class="num">Tradeable pieces</th></tr>${tiers.map(t => {
+      const cost = [...t.weapons, ...t.armour].reduce((x, i) => x + (price(i) || 0), 0), here = t === cur;
+      return `<tr class="${here ? "you-here" : t.level <= lvl ? "past" : ""}"><td><b>${t.level}</b>${here ? ` <span class="tag ok">you</span>` : t === nxt ? ` <span class="tag prio">next</span>` : ""}</td><td>${t.weapons.map(i => itemIcon(i) + wikiLink(i)).join("<br>")}</td><td class="small">${t.armour.map(i => wikiLink(i)).join(", ")}</td><td class="num">${cost ? gp(cost) : "–"}</td></tr>`;
+    }).join("")}</table></div>
+    <h3 style="margin:14px 0 6px">Your boss kills (OSRS hiscores)</h3>
+    <div class="small muted">Kill counts only show on the hiscores once you have enough kills to be ranked. Some of them prove quests are done (for example Vorkath means Dragon Slayer II).</div>
+    <div class="grid2"><div class="panel card">${bosses.length ? `<table class="kc-table"><tr><th>Boss</th><th class="num">Kills</th></tr>${bosses.map(([k, v]) => `<tr><td>${wikiLink(k.replace(/^Barrows Chests$/, "Barrows"), k)}${D.goals.kc_proves_quest[k] ? ` <span class="small muted">→ ${esc(D.goals.kc_proves_quest[k])}</span>` : ""}</td><td class="num">${fmt(v)}</td></tr>`).join("")}</table>` : "<p class='small'>No ranked boss kills yet.</p>"}</div>
+      <div class="panel card"><h3>Clues and more</h3><table class="kc-table">${clues.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmt(v)}</td></tr>`).join("")}
+        ${S.imported?.ca != null ? `<tr><td>Combat achievements done (WikiSync)</td><td class="num">${fmt(S.imported.ca)}</td></tr>` : ""}
+        ${acts["Collections Logged"] ? `<tr><td>Collection log slots</td><td class="num">${fmt(acts["Collections Logged"])}</td></tr>` : ""}</table></div></div>`;
+}
+
+/* ---- Goals & diaries ---- */
+const DIARY_AREAS = ["Ardougne", "Desert", "Falador", "Fremennik", "Kandarin", "Karamja", "Kourend & Kebos", "Lumbridge & Draynor", "Morytania", "Varrock", "Western Provinces", "Wilderness"];
+const TIERS = ["Easy", "Medium", "Hard", "Elite"];
+function renderGoals() {
+  const gs = allGoals().sort((a, b) => a.phase - b.phase);
+  const synced = !!S.imported?.diaries;
+  $("#view").innerHTML = `<div class="panel card"><h3>Achievement diaries</h3><div class="small muted">${synced ? `From WikiSync (${esc(niceDate(S.imported.syncAt))}). Ticking a box overrides it.` : "No WikiSync data for this account, so tick the tiers you've finished."}</div>
+      <table><tr><th>Area</th>${TIERS.map(t => `<th>${t}</th>`).join("")}</tr>${DIARY_AREAS.map(a => `<tr><td>${wikiLink(a + " Diary", a)}</td>${TIERS.map(t => `<td><label><input type="checkbox" class="diary" data-k="diary:${a}:${t}" ${diaryDone(a, t) ? "checked" : ""}></label>${S.imported?.diaries?.[a]?.[t] && !S.imported.diaries[a][t].complete ? ` <span class="small muted">${S.imported.diaries[a][t].tasks.filter(Boolean).length}/${S.imported.diaries[a][t].tasks.length}</span>` : ""}</td>`).join("")}</tr>`).join("")}</table></div>
+    <div class="grid2"><div class="panel card"><h3>Goals</h3><div class="small muted">Goals are placed on the quest route right after the last quest they need. Untick to hide one, or move it to another phase.</div>
+      <table>${gs.map(g => `<tr><td><input type="checkbox" class="genable" data-g="${g.id}" ${!S.goalsDisabled[g.id] ? "checked" : ""}></td>
+      <td>${g.wiki ? `<a href="${g.wiki}" target="_blank" rel="noopener">${esc(g.title)}</a>` : esc(g.title)} ${g.custom ? `<span class="tag">custom</span>` : ""}${goalMet(g) ? ` <span class="good">✔</span>` : ""}</td>
+      <td><select class="gphase" data-g="${g.id}">${[1, 2, 3, 4].map(p => `<option value="${p}" ${g.phase === p ? "selected" : ""}>${esc(PHASES[p])}</option>`).join("")}</select></td>
+      <td>${g.custom ? `<button class="btn small gdel" data-g="${g.id}">✕</button>` : ""}</td></tr>`).join("")}</table></div>
+    <div><div class="panel card"><h3>Add a goal from a wiki page</h3><div class="small muted">Any OSRS Wiki page. A quest becomes a quest goal; anything else becomes a step you tick yourself.</div>
+      <div class="toolbar" style="margin-top:6px"><input id="cg-page" placeholder="e.g. Elite void"><label class="small">Phase <select id="cg-phase">${[1, 2, 3, 4].map(p => `<option value="${p}">${esc(PHASES[p])}</option>`).join("")}</select></label><button class="btn gold" id="cg-add">Add</button><span id="cg-msg" class="small"></span></div>
+      <h3 style="margin-top:10px">Add a custom checkpoint</h3><div class="toolbar"><input id="cc-title" placeholder="Title"><input id="cc-skills" placeholder="Skills e.g. Slayer 85, Agility 70" style="width:220px"><label class="small">Phase <select id="cc-phase">${[1, 2, 3, 4].map(p => `<option value="${p}">${esc(PHASES[p])}</option>`).join("")}</select></label><button class="btn" id="cc-add">Add</button></div></div></div></div>`;
+  $$(".diary").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
+  $$(".genable").forEach(c => c.onchange = () => { S.goalsDisabled[c.dataset.g] = !c.checked; save(); refresh(); });
+  $$(".gphase").forEach(c => c.onchange = () => { S.goalPhase[c.dataset.g] = +c.value; save(); refresh(); });
+  $$(".gdel").forEach(b => b.onclick = () => { S.customGoals = S.customGoals.filter(g => g.id !== b.dataset.g); save(); refresh(); });
+  $("#cg-add").onclick = async () => {
+    const page = $("#cg-page").value.trim(); if (!page) return; $("#cg-msg").textContent = "Reading the wiki…";
+    const g = await fetch("/api/goal?page=" + encodeURIComponent(page)).then(r => r.json()).catch(e => ({ error: e.message }));
+    if (g.error) { $("#cg-msg").textContent = g.error; return; }
+    g.phase = +$("#cg-phase").value; S.customGoals.push(g); save(); refresh();
+  };
+  $("#cc-add").onclick = () => {
+    const title = $("#cc-title").value.trim(); if (!title) return;
+    const req = [...$("#cc-skills").value.matchAll(/([A-Za-z]+)\s*(\d+)/g)].map(m => ({ type: "skill", skill: SKILLS().find(s => s.toLowerCase() === m[1].toLowerCase()), level: +m[2] })).filter(r => r.skill);
+    if (!req.length) req.push({ type: "manual", text: title });
+    S.customGoals.push({ id: "cc_" + Date.now(), title, custom: true, phase: +$("#cc-phase").value, requires: req }); save(); refresh();
+  };
+}
+
+/* ---- Settings ---- */
+function renderSettings() {
+  const m = D.meta, src = S.imported?.sources || {};
+  $("#view").innerHTML = `<div class="grid2"><div class="panel card"><h3>Your stats (your entries win)</h3><div class="small muted">Leave blank to use the hiscores. Enter a level (1-99) or exact XP. Blue-bordered skills weren't ranked on the hiscores.</div>
+      <table>${SKILLS().map(s => `<tr><td>${sIcon(s)}${s}</td><td class="num">${S.imported?.xp?.[s] != null ? fmt(S.imported.xp[s]) + " xp" : `<span class="warn">not ranked</span>`}</td><td><input class="mxp" data-s="${s}" value="${S.manualXp[s] ?? ""}" placeholder="level or xp" style="width:110px"></td></tr>`).join("")}</table></div>
+    <div><div class="panel card"><h3>Account type</h3><p>${accountBadge(true)}<b>${ACCOUNT_TYPES[accountType()][0]}</b> ${S.gim ? "(group ironman, set by you)" : "(from the OSRS hiscores)"}</p>
+      <label class="gim-switch"><input type="checkbox" id="gim2" ${S.gim ? "checked" : ""}> This is a group ironman</label>
+      <div class="small muted">Group ironmen show up as standard accounts on the hiscores, so tick this for one. It switches the quest route to the Ironman guide.</div></div>
+    <div class="panel card"><h3>Where your data comes from</h3><p class="small">OSRS hiscores: <b>${esc(src.hiscores || "–")}</b><br>WikiSync (RuneLite plugin): <b>${esc(src.wikisync === "ok" ? "yes, " + niceDate(S.imported.syncAt) : src.wikisync || "–")}</b></p>
+      <div class="small muted">With the <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync</a> plugin turned on in RuneLite, your quests and achievement diaries fill in by themselves after you log in. Without it, tick quests on the Quest route page.</div></div>
+    <div class="panel card"><h3>Data</h3><p>Wiki data built: <b>${esc(niceDate(m.built_at))}</b><br>GE prices: <b>${esc(niceDate(m.prices_at))}</b><br>Your stats updated: <b>${esc(S.imported?.at ? niceDate(S.imported.at) : "never")}</b></p>
+      <button class="btn" id="re-prices">Refresh GE prices</button>${IS_LOCAL ? ` <button class="btn" id="re-wiki">Re-pull everything from the wiki</button>` : ""} <span id="job" class="small muted"></span></div>
+    <div class="panel card"><h3>Backup</h3><button class="btn" id="exp">Export progress (JSON)</button> <label class="btn">Import progress<input type="file" id="imp" accept=".json" hidden></label> <button class="btn" id="reset">Clear my quest ticks</button></div></div></div>`;
+  $$(".mxp").forEach(i => i.onchange = () => { if (i.value === "") delete S.manualXp[i.dataset.s]; else S.manualXp[i.dataset.s] = +i.value; save(); refresh(); });
+  $("#gim2").onchange = e => { S.gim = e.target.checked; save(); refresh(); };
+  $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })); a.download = `path-to-max-osrs-${(S.rsn || "progress").replace(/\W/g, "_")}-${new Date().toISOString().slice(0, 10)}.json`; a.click(); };
+  $("#imp").onchange = async e => { const f = e.target.files[0]; if (!f) return; S = Object.assign(defaults(), JSON.parse(await f.text())); save(); refresh(); };
+  $("#reset").onclick = () => { if (confirm("Clear every quest and step you ticked for this account?")) { S.manualQuests = {}; S.actDone = {}; save(); refresh(); } };
+  const job = async url => { const r = await fetch(url, { method: "POST" }).then(r => r.json()).catch(() => ({})); if (r.error) { $("#job").textContent = r.error; return; } poll(); };
+  const poll = async () => { const j = await fetch("/api/job").then(r => r.json()); $("#job").textContent = j.running ? "Working… " + (j.log.trim().split("\n").pop() || "") : j.log ? "Finished. Reload the page to use the new data." : ""; if (j.running) setTimeout(poll, 1500); };
+  $("#re-prices").onclick = () => job("/api/refresh-prices"); const rw = $("#re-wiki"); if (rw) rw.onclick = () => job("/api/rebuild");
+}
+
+/* ---------------- shell ---------------- */
+const PAGES = { home: "Dashboard", route: "Quest route", training: "Training", combat: "Combat & bosses", max: "Max cape", goals: "Goals & diaries", settings: "Data & settings" };
+const WIDE = new Set(["route", "training", "combat", "max", "goals", "settings"]);
+let TAB = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : "home";
+function showTab(t, opts = {}) {
+  TAB = PAGES[t] ? t : "home";
+  if (location.hash.slice(1) !== TAB) history.pushState(null, "", "#" + TAB);
+  document.body.classList.remove("nav-open");
+  refresh();
+  if (!opts.keepScroll) window.scrollTo(0, 0);
+}
+function refresh() {
+  computeXP(); computeQuests(); renderSkills(); ROUTE = null;
+  $$(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === TAB));
+  $("#page-title").textContent = PAGES[TAB];
+  $("#crumbs").innerHTML = TAB === "home" ? "Planner" : `<a href="#home">Planner</a> › ${PAGES[TAB]}`;
+  $(".content-grid").classList.toggle("wide", WIDE.has(TAB)); fillAccounts();
+  const t = accountType();
+  $(".infobox-title").innerHTML = S.rsn ? `${accountBadge(true)}${esc(S.rsn)}${S.target && goalById(S.target) ? `<div class="acct-target">🎯 Aiming for: <b>${esc(goalById(S.target).title)}</b></div>` : ""}<div class="acct-type">${esc(ACCOUNT_TYPES[t][0])} account · ${S.gim ? "group ironman set by you" : "from hiscores"}${hasSync() ? " · WikiSync ✔" : ""}</div>` : "No player loaded";
+  $("#main-style").value = STYLE_SKILLS[S.mainStyle] ? S.mainStyle : "Melee";
+  $("#gim").checked = !!S.gim;
+  document.title = PAGES[TAB] + " · Path to Max OSRS";
+  document.body.classList.toggle("no-rsn", !S.rsn);
+  if (!S.rsn) { $("#page-title").textContent = "Welcome"; $("#crumbs").textContent = "Start here"; $(".content-grid").classList.add("wide"); return renderWelcome(); }
+  ({ home: renderHome, route: renderRoute, training: renderTraining, combat: renderCombat, max: renderMax, goals: renderGoals, settings: renderSettings })[TAB]();
+}
+
+/* ---------------- welcome and dashboard ---------------- */
+function renderWelcome() {
+  $("#view").innerHTML = `<div class="hero welcome"><div><div class="eyebrow">Welcome</div><h2>Plan your Old School path to the max cape</h2>
+    <p>Type your Old School RuneScape name. Your levels and boss kills load from the official hiscores, and the quest route, training plans and goals fill in for you.</p>
+    <form id="welcome-form" class="welcome-form"><input id="welcome-rsn" placeholder="Your Old School name" autocomplete="off" spellcheck="false" maxlength="12" required><button class="btn gold">Load my account</button></form>
+    <p class="small">Only public data is used. Your ticks and settings stay in this browser.</p></div></div>
+    <div class="section-title">How it works</div>
+    <div class="tiles how">
+      <div class="tile"><h3>1 · Load your account</h3><div class="small muted">Levels, XP, boss kills and clues come from the Old School hiscores. Ironman, Hardcore and Ultimate accounts are spotted automatically; tick "group ironman" in the sidebar for a group ironman.</div></div>
+      <div class="tile"><h3>2 · Follow the quest route</h3><div class="small muted">Quests in the order of the OSRS Wiki's Optimal quest guide (or its Ironman version), with its "train X to Y" steps in between, split into four phases.</div></div>
+      <div class="tile"><h3>3 · Train the gaps</h3><div class="small muted">When a level is short, the route says what to train on. The Training page follows each skill's wiki training guide and works out how many actions and how long.</div></div>
+      <div class="tile"><h3>4 · Track goals</h3><div class="small muted">Barrows gloves, Fairy rings, Piety, Prifddinas, the Fire and Infernal capes, diaries and the max cape. Pick one to aim for and the Dashboard tells you what to do next.</div></div>
+    </div>
+    <div class="panel card cant-see"><h3>✋ What the site can and can't see</h3><div class="small">The OSRS hiscores share levels, XP, boss kill counts and clue counts, but <b>not quests</b>. If you use the free <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync</a> plugin in RuneLite, your quests and diaries fill in by themselves. Without it, tick quests on the Quest route ("✔ Done everything up to here" makes it quick). Some quests are ticked for you from boss kills (Vorkath means Dragon Slayer II, for example) and marked <span class="tag auto">auto</span>. Things nothing can see (your bank, items, minigames) are marked <span class="tag manual">✋ tick yourself</span>.</div></div>
+    <p class="small muted">Colors: <span class="st-red">red</span> = can't start yet · <span class="st-yellow">yellow</span> = ready · <span class="st-green">green</span> = done. All guides and data come from the Old School RuneScape Wiki.</p>`;
+  const acc = knownAccounts();
+  if (acc.length) $(".welcome-form").insertAdjacentHTML("afterend", `<p class="small">Or pick up where you left off: ${acc.map(a => `<button class="btn small acct-go" data-n="${esc(a.name)}">${esc(a.name)}</button>`).join(" ")}</p>`);
+  $$(".acct-go").forEach(b => b.onclick = e => { e.preventDefault(); useAccount(b.dataset.n); });
+  $("#welcome-rsn").focus();
+  $("#welcome-form").onsubmit = e => { e.preventDefault(); $("#rsn").value = $("#welcome-rsn").value; importPlayer(true); };
+}
+function targetPlan(g) {
+  const order = [], seen = new Set();
+  for (const qn of goalQuests(g)) questClosure(qn, order, seen);
+  const quests = order.filter(q => D.quests.quests[q] && !questDone(q)).sort((a, b) => (D.quests.quests[a].order ?? 9999) - (D.quests.quests[b].order ?? 9999));
+  const need = {}; const add = (sk, l) => { if (l > (need[sk] || 0)) need[sk] = l; };
+  for (const r of goalSkillReqs(g)) add(r.skill, r.level);
+  for (const qn of quests) for (const r of questReqs(D.quests.quests[qn])) add(r.skill, r.level);
+  const gaps = Object.entries(need).filter(([sk, l]) => realLevel(sk) < l).map(([sk, l]) => ({ skill: sk, to: l })).sort((a, b) => (b.to - realLevel(b.skill)) - (a.to - realLevel(a.skill)));
+  return { quests, gaps };
+}
+function nextStepsCard(R) {
+  const tg = S.target && goalById(S.target);
+  const next = tg && !goalMet(tg) ? tg : goalById((R.steps.find(x => x.kind === "goal" && x.status !== "green") || {}).id);
+  const mode = S.playMode || "focus";
+  const opts = activeGoals().filter(g => !goalMet(g));
+  const byP = {}; for (const g of opts) (byP[g.phase] = byP[g.phase] || []).push(g);
+  const sel = `<select id="target-pick" title="Saved with this account"><option value="">Next goal on the route</option>${Object.keys(byP).sort().map(p => `<optgroup label="${esc(PHASES[p])}">${byP[p].map(g => `<option value="${g.id}" ${S.target === g.id ? "selected" : ""}>${esc(g.title)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+  if (!next) return `<div class="season panel"><div class="season-top"><div><div class="eyebrow">Aiming for</div>${sel}</div></div><p>Every goal on your route is done.</p></div>`;
+  const plan = tg && !goalMet(tg) ? targetPlan(next) : (() => {
+    const open = R.steps.filter(x => x.status !== "green" && x.kind !== "info").slice(0, 40), need = {};
+    for (const st of R.steps.filter(x => x.status !== "green").slice(0, 40)) for (const t of st.train || []) if (t.to > (need[t.skill] || 0)) need[t.skill] = t.to;
+    return { quests: open.filter(x => x.kind === "quest").map(x => x.name), gaps: Object.entries(need).filter(([k, l]) => realLevel(k) < l).map(([k, l]) => ({ skill: k, to: l })) };
+  })();
+  const qRow = qn => { const q = D.quests.quests[qn], st = R.steps.find(x => x.name === qn); const ok = st ? st.status === "yellow" : q.prereq_quests.every(questDone) && questReqs(q).every(r => realLevel(r.skill) >= r.level);
+    return `<li><a href="${q.quick_guide}" target="_blank" rel="noopener">${esc(qn)}</a> ${ok ? `<span class="tag ok">can start</span>` : `<span class="small muted">needs other steps first</span>`}</li>`; };
+  const gapRow = (g, how) => `<li><a href="#" class="go-skill" data-s="${g.skill}" data-to="${g.to}">${sIcon(g.skill)}${g.skill} ${realLevel(g.skill)} → ${g.to}</a> · <span class="small">${how}</span></li>`;
+  let body;
+  if (mode === "focus") {
+    const qs = plan.quests.slice(0, 4), gs = plan.gaps.slice(0, 3);
+    body = `<div class="small muted">Hands-on play: the next quests and the guide's fastest training.</div>
+      ${qs.length ? `<b class="small">Quests, in Optimal quest guide order</b><ol class="todo">${qs.map(qRow).join("")}</ol>` : ""}
+      ${gs.length ? `<b class="small">Train (wiki guide)</b><ul class="todo">${gs.map(g => gapRow(g, esc(trainHint({ skill: g.skill, fromXp: XP[g.skill] }).method))).join("")}</ul>` : ""}
+      ${!qs.length && !gs.length ? `<p class="small">No quests or levels left for this; just finish its other steps.</p>` : ""}`;
+  } else {
+    const onPath = plan.gaps.map(g => ({ g, m: afkOption(g.skill, realLevel(g.skill)) })).filter(x => x.m).slice(0, 4);
+    const used = new Set(onPath.map(x => x.g.skill));
+    const other = SKILLS().filter(k => !used.has(k) && realLevel(k) < 99).map(k => ({ k, m: afkOption(k, realLevel(k)) })).filter(x => x.m).sort((a, b) => realLevel(a.k) - realLevel(b.k)).slice(0, 4);
+    body = `<div class="small muted">Low-attention play: training the wiki's guides call AFK.</div>
+      ${onPath.length ? `<b class="small">AFK training that helps this goal</b><ul class="todo">${onPath.map(x => gapRow(x.g, `<a href="${x.m.wiki}" target="_blank" rel="noopener">${esc(x.m.method)}</a> (AFK)`)).join("")}</ul>` : `<p class="small">${plan.gaps.length ? "The wiki guides list no AFK method for the levels still needed; switch to Focus for those." : "No more levels needed for this."}</p>`}
+      ${other.length ? `<b class="small">Other AFK training at your levels</b> <span class="small muted">(helps toward the max cape)</span><ul class="todo">${other.map(x => `<li><a href="#" class="go-skill" data-s="${x.k}" data-to="${Math.min(99, realLevel(x.k) + 5)}">${sIcon(x.k)}${x.k} ${realLevel(x.k)}</a> · <a class="small" href="${x.m.wiki}" target="_blank" rel="noopener">${esc(x.m.method)}</a></li>`).join("")}</ul>` : ""}`;
+  }
+  return `<div class="season panel"><div class="season-top"><div><div class="eyebrow">What to do next · aiming for</div>${sel}${tg ? "" : `<div class="season-goal"><b>${esc(next.title)}</b></div>`}</div>
+      <div class="mode-switch" role="tablist"><button data-mode="focus" class="${mode === "focus" ? "on" : ""}">Focus</button><button data-mode="afk" class="${mode === "afk" ? "on" : ""}">AFK</button></div></div>${body}</div>`;
+}
+function renderHome() {
+  const R = ROUTE = buildRoute();
+  const open = R.steps.filter(s => s.status !== "green" && s.kind !== "info");
+  const next = open[0], nextTrain = R.steps.find(s => s.status !== "green" && s.train.length);
+  let hero;
+  if (!next) hero = `<div><div class="eyebrow">All caught up</div><h2>Every step on your route is done</h2><p>Add a goal under Goals &amp; diaries.</p></div>`;
+  else {
+    const title = next.kind === "quest" ? next.name : next.kind === "act" ? next.row.label : "★ " + goalById(next.id).title;
+    const q = next.kind === "quest" ? D.quests.quests[next.name] : null;
+    const sub = next.train.length ? "First: " + next.train.map(t => `train ${t.skill} ${t.from} → ${t.to}`).join(", ") + "." : (PHASES[next.phase] || "");
+    hero = `<div><div class="eyebrow">Next up · ${esc(PHASES[next.phase] || "")}</div><h2>${esc(title)}</h2><p>${esc(sub)}</p>
+      ${q ? `<p class="small" style="margin-top:6px"><a href="${q.wiki}" target="_blank" rel="noopener">Wiki</a> · <a href="${q.quick_guide}" target="_blank" rel="noopener">Quick guide</a></p>` : ""}</div><button class="btn gold" id="go-next">Open in the route →</button>`;
+  }
+  const byPhase = {}; R.steps.filter(s => s.kind !== "info").forEach(s => (byPhase[s.phase] = byPhase[s.phase] || []).push(s));
+  const tiles = Object.keys(byPhase).sort().map(p => { const st = byPhase[p], d = st.filter(s => s.status === "green").length, ng = st.find(x => x.kind === "goal" && x.status !== "green");
+    return `<div class="tile" data-go="route" data-phase="${p}"><h3>${esc(PHASES[p])}</h3><div class="big">${d} / ${st.length}</div><div class="small muted">steps done${ng ? `<br>Next goal: <b>${esc(goalById(ng.id).title)}</b>` : ""}</div><div class="xpbar"><div style="width:${(100 * d / st.length).toFixed(1)}%"></div></div></div>`; }).join("");
+  const maxed = SKILLS().filter(k => realLevel(k) >= 99).length, to99 = SKILLS().reduce((a, k) => a + Math.max(0, xpFor(k, 99) - XP[k]), 0);
+  const upcoming = open.slice(0, 8).map((s, i) => `<div class="nl"><span class="num">${i + 1}</span><span class="st-${s.status}">${s.kind === "quest" ? esc(s.name) : s.kind === "act" ? esc(s.row.label) : "★ " + esc(goalById(s.id).title)}</span>${s.kind === "quest" ? `<a class="qlink" href="${D.quests.quests[s.name].quick_guide}" target="_blank" rel="noopener">Guide ↗</a>` : ""}${s.train.length ? `<span class="small train" style="margin-left:auto">needs ${s.train.map(t => `${t.skill} ${t.to}`).join(", ")}</span>` : ""}</div>`).join("");
+  const ticks = [];
+  for (const g of activeGoals().filter(g => !goalMet(g))) for (const x of manualTodo(g)) ticks.push({ g, ...x });
+  const tickList = ticks.slice(0, 10).map(x => `<label class="nl tick"><input type="checkbox" class="reqdone" data-k="${x.k}"><span><b>${esc(x.g.title)}</b> · ${esc(x.r.text || "")}</span>${x.r.wiki ? `<a class="qlink" href="${x.r.wiki}" target="_blank" rel="noopener">Wiki ↗</a>` : ""}</label>`).join("");
+  const syncNote = hasSync() ? "" : `<div class="panel card small">📜 <b>Quests aren't on the OSRS hiscores.</b> Tick yours on the <a href="#route">Quest route</a> ("✔ Done everything up to here" is quickest), or turn on the <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync</a> plugin in RuneLite and press Refresh stats.</div>`;
+  $("#view").innerHTML = `${syncNote}${nextStepsCard(R)}<div class="hero">${hero}</div>
+    <div class="tiles">${tiles}
+      <div class="tile" data-go="max"><h3>Max cape</h3><div class="big">${maxed} / ${SKILLS().length}</div><div class="small muted">skills at 99 · ${fmt(to99)} xp to go</div><div class="xpbar"><div style="width:${maxPct().toFixed(1)}%"></div><span>${maxPct().toFixed(1)}%</span></div></div>
+      <div class="tile" data-go="training"><h3>Next training gap</h3><div class="small muted">${nextTrain ? `<b class="train">${sIcon(nextTrain.train[0].skill)}${nextTrain.train[0].skill} ${realLevel(nextTrain.train[0].skill)} → ${nextTrain.train[0].to}</b><br>${esc(trainHint(nextTrain.train[0]).method)}` : "Nothing to train right now"}</div></div></div>
+    <div class="grid2"><div><div class="section-title">Coming up</div><div class="panel next-list">${upcoming || `<div class="nl muted">Nothing left.</div>`}</div></div>
+      <div><div class="section-title">✋ Tick these off yourself <span class="small muted">(${ticks.length})</span></div><div class="panel next-list manual-list"><div class="nl small muted">Things no API shares (items, minigames, some kills). Tick each one once it's done.</div>${tickList || `<div class="nl muted">Nothing to tick right now.</div>`}${ticks.length > 10 ? `<div class="nl small muted">…and ${ticks.length - 10} more further along.</div>` : ""}</div></div></div>`;
+  $$("#view .reqdone").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
+  $$(".mode-switch button").forEach(b => b.onclick = () => { S.playMode = b.dataset.mode; save(); renderHome(); });
+  const tp = $("#target-pick"); if (tp) tp.onchange = e => { S.target = e.target.value || null; save(); refresh(); };
+  $$(".go-skill").forEach(a => a.onclick = e => { e.preventDefault(); S.trainSkill = a.dataset.s; S.trainFrom = null; S.trainTo = +a.dataset.to; save(); showTab("training"); });
+  if ($("#go-next")) $("#go-next").onclick = () => { S.phaseOpen = S.phaseOpen || {}; S.phaseOpen[next.phase] = true; S.openRows[stepKey(next)] = true; save(); showTab("route"); jumpToRow(stepKey(next)); };
+  $$(".tile[data-go]").forEach(t => t.onclick = () => {
+    if (t.dataset.phase) { S.phaseOpen = S.phaseOpen || {}; S.phaseOpen[t.dataset.phase] = true; save(); }
+    if (t.dataset.go === "training" && nextTrain) { S.trainSkill = nextTrain.train[0].skill; S.trainFrom = nextTrain.train[0].from; S.trainTo = nextTrain.train[0].to; save(); }
+    showTab(t.dataset.go);
+    if (t.dataset.phase) setTimeout(() => { const b = $(`.phase-toggle[data-p="${t.dataset.phase}"]`); if (b) b.scrollIntoView({ block: "start" }); }, 50);
+  });
+}
+function jumpToRow(key) { setTimeout(() => { const r = $$(".row").find(x => x.dataset.key === key); if (r) { r.scrollIntoView({ block: "center" }); r.classList.add("flash"); setTimeout(() => r.classList.remove("flash"), 1600); } }, 60); }
+
+/* ---------------- search ---------------- */
+function setupSearch() {
+  const box = $("#search"), out = $("#search-results");
+  let items = [], sel = 0;
+  const pick = r => {
+    if (!r) return;
+    out.hidden = true; box.value = ""; box.blur();
+    if (r.kind === "skill") { S.trainSkill = r.key; S.trainFrom = null; S.trainTo = Math.min(99, realLevel(r.key) + 1); save(); return showTab("training"); }
+    const st = buildRoute().steps.find(s => stepKey(s) === r.key);
+    if (st) { S.phaseOpen = S.phaseOpen || {}; S.phaseOpen[st.phase] = true; S.openRows[r.key] = true; save(); showTab("route"); jumpToRow(r.key); }
+    else if (r.kind === "goal") showTab("goals"); else window.open(D.quests.quests[r.key].wiki, "_blank");
+  };
+  const run = () => {
+    const q = box.value.trim().toLowerCase();
+    if (q.length < 2) { out.hidden = true; return; }
+    const res = [];
+    for (const k of SKILLS()) if (k.toLowerCase().includes(q)) res.push({ kind: "skill", label: k, key: k });
+    for (const g of allGoals()) if (g.title.toLowerCase().includes(q)) res.push({ kind: "goal", label: g.title, key: g.id });
+    for (const n of Object.keys(D.quests.quests)) if (n.toLowerCase().includes(q)) res.push({ kind: D.quests.quests[n].type, label: n, key: n });
+    res.sort((a, b) => (a.label.toLowerCase().startsWith(q) ? 0 : 1) - (b.label.toLowerCase().startsWith(q) ? 0 : 1));
+    items = res.slice(0, 12); sel = 0;
+    out.innerHTML = items.length ? items.map((r, i) => `<a href="#" data-i="${i}" class="${i === 0 ? "sel" : ""}">${r.kind === "skill" ? sIcon(r.key) : ""}${esc(r.label)}<span class="kind">${r.kind}</span></a>`).join("") : `<a class="muted">No matches</a>`;
+    out.hidden = false;
+    $$("a[data-i]", out).forEach(a => a.onmousedown = e => { e.preventDefault(); pick(items[+a.dataset.i]); });
+  };
+  box.oninput = run; box.onfocus = run;
+  box.onblur = () => setTimeout(() => { out.hidden = true; }, 150);
+  box.onkeydown = e => {
+    if (out.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : items.length - 1)) % Math.max(1, items.length); $$("a[data-i]", out).forEach((a, i) => a.classList.toggle("sel", i === sel)); }
+    if (e.key === "Enter") { e.preventDefault(); pick(items[sel]); }
+    if (e.key === "Escape") out.hidden = true;
+  };
+}
+async function init() {
+  load();
+  const names = ["quests", "goals", "combat", "prices", "meta", "guides"];
+  const res = await Promise.all(names.map(n => fetch(`/data/${n}.json`).then(r => r.json())));
+  names.forEach((n, i) => D[n] = res[i]);
+  GUIDES = D.guides;
+  $("#rsn").value = S.rsn;
+  $("#main-style").onchange = e => { S.mainStyle = e.target.value; save(); refresh(); };
+  $("#gim").onchange = e => { S.gim = e.target.checked; save(); refresh(); toast(S.gim ? "Group ironman: the route now follows the Ironman quest guide." : "Standard account."); };
+  $("#btn-import").onclick = () => { if (!S.rsn && !$("#rsn").value.trim()) return toast("Type an Old School name first, then press Enter or Load."); if (S.rsn && !$("#rsn").value.trim()) $("#rsn").value = S.rsn; importPlayer(true); };
+  $("#rsn").onkeydown = e => { if (e.key === "Enter") importPlayer(true); };
+  $("#btn-load").onclick = () => importPlayer(true);
+  $("#rsn").oninput = e => {
+    const v = $("#rsn").value.trim(), known = knownAccounts().find(a => a.name.toLowerCase() === v.toLowerCase());
+    if (known && e.inputType !== "insertText" && e.inputType !== "deleteContentBackward" && v.toLowerCase() !== (S.rsn || "").toLowerCase()) return useAccount(known.name);
+    $("#btn-load").classList.toggle("ready", !!v && v.toLowerCase() !== (S.rsn || "").toLowerCase());
+  };
+  $("#btn-load2").onclick = () => { $("#rsn").value = $("#rsn2").value; importPlayer(true); document.body.classList.remove("nav-open"); };
+  $$(".tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+  $("#menu-btn").onclick = () => document.body.classList.toggle("nav-open");
+  window.addEventListener("popstate", () => { const t = location.hash.slice(1); if (PAGES[t] && t !== TAB) { TAB = t; refresh(); } });
+  setupSearch();
+  $("#switch-player").onclick = e => { e.preventDefault(); switchPlayer(""); $("#rsn").value = ""; $("#rsn2").value = ""; $("#import-status").textContent = ""; save(); showTab("home"); };
+  $("#rsn2").value = S.rsn;
+  $("#rsn2").onkeydown = e => { if (e.key === "Enter") { $("#rsn").value = e.target.value; importPlayer(true); document.body.classList.remove("nav-open"); } };
+  $("#footer").innerHTML = `Data from the <a href="https://oldschool.runescape.wiki" target="_blank" rel="noopener">Old School RuneScape Wiki</a> (CC BY-NC-SA 3.0); skill and item icons © Jagex, via the wiki. Stats: Old School hiscores and WikiSync. Prices: OSRS Wiki real-time prices. Wiki data ${esc(niceDate(D.meta.built_at))}. Not affiliated with Jagex.`;
+  if (S.imported) $("#import-status").textContent = `Last update ${niceDate(S.imported.at)}`;
+  refresh();
+  if (S.rsn && (!S.imported || Date.now() - new Date(String(S.imported.at).replace(" ", "T")).getTime() > 5 * 60e3)) importPlayer(false);
+}
+init();
+
+// Keep the sidebar tucked exactly under the header, whatever height the header wraps to.
+(function syncHeaderHeight() {
+  const set = () => { const m = document.querySelector(".masthead"); if (m) document.documentElement.style.setProperty("--mh", m.offsetHeight + "px"); };
+  set(); window.addEventListener("resize", set); window.addEventListener("load", set);
+  if (window.ResizeObserver) { const m = document.querySelector(".masthead"); if (m) new ResizeObserver(set).observe(m); }
+})();
