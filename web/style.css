@@ -749,3 +749,8 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 /* phone drawer opens below the header so ☰ stays tappable to close it; ends above the tab bar */
 @media (max-width:820px){.sidebar{position:fixed!important;top:var(--mh,52px)!important;height:calc(100dvh - var(--mh,52px) - 62px - env(safe-area-inset-bottom))!important}.sidebar .side-inner{padding-bottom:16px}}
 .side-switch.to-rs3 img{width:26px;height:26px}.side-switch .ss-text b{font-size:13px}.side-switch.to-rs3{gap:8px}
+/* switch button never lets its text spill out: text shrinks and wraps inside, arrow keeps its own space */
+.side-switch.to-rs3{overflow:hidden;min-height:44px;box-sizing:border-box}
+.side-switch .ss-text{flex:1 1 auto;min-width:0}
+.side-switch .ss-text b{white-space:normal;overflow-wrap:anywhere;line-height:1.2}
+.side-switch .ss-arr{flex:none}
