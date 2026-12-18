@@ -46,7 +46,44 @@ function knownAccounts() {
   if (S.rsn && !out.some(a => a.name.toLowerCase() === S.rsn.toLowerCase())) out.push({ name: S.rsn, used: Date.now() + 1 });
   return out.sort((a, b) => b.used - a.used);
 }
-function fillAccounts() { const dl = $("#acct-list"); if (dl) dl.innerHTML = knownAccounts().map(a => `<option value="${esc(a.name)}">`).join(""); }
+function fillAccounts() { /* the saved-account menu is built when it opens (acctMenu) */ }
+// Forget a saved account: its ticks, settings and history in this browser are removed.
+function forgetAccount(name) {
+  const k = name.toLowerCase();
+  if (!confirm(`Remove "${name}" from this browser? Its ticks, settings and saved history here are deleted. Loading the name again starts it fresh.`)) return false;
+  if (S.players) delete S.players[k];
+  if ((S.rsn || "").toLowerCase() === k) {
+    const d = defaults(); for (const kk of PER_PLAYER) S[kk] = d[kk]; S.rsn = "";
+    const next = knownAccounts()[0]; save();
+    if (next) { useAccount(next.name); } else { $("#rsn").value = ""; $("#rsn2") && ($("#rsn2").value = ""); refresh(); }
+  } else save();
+  toast(`Removed ${name}.`);
+  return true;
+}
+// A dropdown of saved accounts under an account box, each with an × to forget it.
+function acctMenu(input, pick) {
+  const field = input.closest(".acct-field"); if (!field) return;
+  field.style.position = "relative";
+  const menu = document.createElement("div"); menu.className = "acct-menu"; menu.hidden = true; field.appendChild(menu);
+  const draw = () => {
+    const q = input.value.trim().toLowerCase(), all = knownAccounts();
+    const list = all.filter(a => !q || a.name.toLowerCase().includes(q) || a.name.toLowerCase() === (S.rsn || "").toLowerCase() && q === a.name.toLowerCase());
+    const shown = list.length ? list : all;
+    if (!shown.length) { menu.hidden = true; return; }
+    menu.innerHTML = `<div class="am-head">Saved in this browser</div>` + shown.map(a => `<div class="am-row${a.name.toLowerCase() === (S.rsn || "").toLowerCase() ? " cur" : ""}"><button type="button" class="am-pick" data-n="${esc(a.name)}">${esc(a.name)}${a.name.toLowerCase() === (S.rsn || "").toLowerCase() ? ` <span class="am-now">viewing</span>` : ""}</button><button type="button" class="am-x" data-n="${esc(a.name)}" title="Remove ${esc(a.name)} from this browser" aria-label="Remove ${esc(a.name)}">×</button></div>`).join("");
+    menu.hidden = false;
+  };
+  input.addEventListener("focus", draw); input.addEventListener("click", draw); input.addEventListener("input", draw);
+  input.addEventListener("keydown", e => { if (e.key === "Escape" || e.key === "Enter") menu.hidden = true; });
+  menu.addEventListener("mousedown", e => e.preventDefault());
+  menu.addEventListener("click", e => {
+    const x = e.target.closest(".am-x"), pk = e.target.closest(".am-pick");
+    if (x) { e.stopPropagation(); if (forgetAccount(x.dataset.n)) draw(); return; }
+    if (pk) { menu.hidden = true; input.blur(); pick(pk.dataset.n); }
+  });
+  document.addEventListener("click", e => { if (!field.contains(e.target)) menu.hidden = true; });
+  input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) menu.hidden = true; }, 150));
+}
 function useAccount(name) { $("#rsn").value = name; importPlayer(false); document.body.classList.remove("nav-open"); }
 
 /* Account type: read from the OSRS hiscore tables (ironman, hardcore, ultimate). Group ironmen can't be looked up,
@@ -1500,6 +1537,8 @@ async function init() {
   $("#menu-btn").onclick = () => document.body.classList.toggle("nav-open");
   window.addEventListener("popstate", () => { const t = location.hash.slice(1); if (PAGES[t] && t !== TAB) { TAB = t; refresh(); } });
   setupSearch();
+  acctMenu($("#rsn"), n => useAccount(n));
+  acctMenu($("#rsn2"), n => useAccount(n));
   $("#rsn2").value = S.rsn;
   $("#rsn2").onkeydown = e => { if (e.key === "Enter") { $("#rsn").value = e.target.value; importPlayer(true); document.body.classList.remove("nav-open"); } };
   $("#footer").innerHTML = `Data from the <a href="https://oldschool.runescape.wiki" target="_blank" rel="noopener">Old School RuneScape Wiki</a> (CC BY-NC-SA 3.0); skill and item icons © Jagex, via the wiki. Stats: Old School hiscores and WikiSync. Prices: OSRS Wiki real-time prices. Wiki data ${esc(niceDate(D.meta.built_at))}. Not affiliated with Jagex.`;
