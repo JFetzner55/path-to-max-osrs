@@ -132,6 +132,23 @@ class H(SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def end_headers(self):
+        # Always revalidate the site's own files so a new deploy shows up on the next load.
+        if not getattr(self, "_cc", False) and not self.path.startswith(("/api/", "/data/")):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def send_index(self):
+        web = os.path.join(ROOT, "web")
+        ver = str(int(max(os.path.getmtime(os.path.join(web, f)) for f in ("app.js", "style.css", "index.html"))))
+        b = open(os.path.join(web, "index.html"), encoding="utf-8").read()
+        b = b.replace('href="style.css"', f'href="style.css?v={ver}"').replace('src="app.js"', f'src="app.js?v={ver}"').encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
     def send_json(self, obj, status=200):
         b = json.dumps(obj).encode()
         self.send_response(status)
@@ -168,6 +185,8 @@ class H(SimpleHTTPRequestHandler):
                 return self.send_json(custom_goal((q.get("page") or [""])[0]))
             except Exception as e:
                 return self.send_json({"error": str(e)}, 500)
+        if u.path in ("/", "/index.html"):
+            return self.send_index()
         return super().do_GET()
 
     def do_POST(self):
