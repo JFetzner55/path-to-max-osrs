@@ -756,8 +756,8 @@ function renderMax() {
     <div class="grid2"><div class="panel card"><h3>Totals</h3><p>XP left to 99 in every skill: <b>${fmt(tot)}</b><br>Skills at 99: <b>${rows.filter(r => !r.need).length} / ${rows.length}</b><br>Total level: <b>${totalLevel()} / ${99 * rows.length}</b></p>
       <div class="small muted">The max cape needs 99 in all ${rows.length} skills, Sailing included. For methods, open a skill: the Training page follows that skill's wiki guide.</div></div>
       <div class="panel card"><h3>Work on next</h3><div class="small muted">Skills your next route steps need come first, then your lowest.</div>${suggest.map(r => `<div>${sIcon(r.s)}<a href="#" class="go-train" data-s="${r.s}">${r.s}</a> ${realLevel(r.s)} ${soon.has(r.s) ? `<span class="tag prio">needed on the route</span>` : ""}</div>`).join("")}</div></div>
-    <div class="grid2"><div class="panel card"><h3><img src="${iconFile("Quest point cape.png")}" class="icon" alt="">Quest point cape</h3><p>${qd} / ${qs.length} quests · ${qpNow()} quest points</p><div class="xpbar"><div style="width:${(100 * qd / qs.length).toFixed(1)}%"></div></div></div>
-      <div class="panel card"><h3><img src="${iconFile("Achievement diary cape.png")}" class="icon" alt="">Achievement diary cape</h3><p>${dd} / ${areas.length} elite diaries${S.imported?.diaries ? "" : " <span class=\"small muted\">(tick them on Goals &amp; diaries, or use WikiSync)</span>"}</p><div class="xpbar"><div style="width:${(100 * dd / areas.length).toFixed(1)}%"></div></div></div></div>
+    <div class="grid2">${questCapeCard()}
+      ${diaryCapeCard()}</div>
     ${diaryBars()}
     <div class="panel card"><table><tr><th>Skill</th><th class="num">Level</th><th class="num">XP</th><th class="num">XP to 99</th><th>Progress</th><th></th></tr>
     ${rows.map(r => `<tr><td>${sIcon(r.s)}<a href="#" class="go-train" data-s="${r.s}">${r.s}</a></td><td class="num">${realLevel(r.s)}</td><td class="num">${fmt(r.x)}</td><td class="num">${fmt(r.need)}</td>
@@ -804,6 +804,54 @@ function diaryTaskDone(a, t, i) {
   const tk = S.imported?.diaries?.[a]?.[t]?.tasks; return tk ? !!tk[i] : false;
 }
 // Diary progress as bars: one row per area, one segment per tier (sized by its task count, filled by tasks done)
+// A stacked bar: parts = [[label, count, class], ...]
+function stackBar(parts, total) {
+  return `<div class="sbar">${parts.filter(p => p[1] > 0).map(([l, n, c]) => `<div class="sb-${c}" style="flex:${n}" title="${esc(l)}: ${n}">${n / total > 0.06 ? n : ""}</div>`).join("")}</div>
+    <div class="sb-legend">${parts.map(([l, n, c]) => `<span><i class="sb-${c}"></i>${esc(l)} <b>${n}</b></span>`).join("")}</div>`;
+}
+function questEligibility() {
+  const out = { done: [], ready: [], levels: [], quests: [] };
+  for (const q of QUEST_LIST()) {
+    if (questDone(q.name)) { out.done.push(q); continue; }
+    const qOk = q.prereq_quests.every(questDone) && (!q.qp_req || qpNow() >= q.qp_req);
+    const lOk = questReqs(q).every(r => realLevel(r.skill) >= r.level) && (!q.combat_req || combatLevel() >= q.combat_req);
+    (qOk && lOk ? out.ready : !qOk ? out.quests : out.levels).push(q);
+  }
+  return out;
+}
+function questCapeCard() {
+  const e = questEligibility(), n = QUEST_LIST().length;
+  const gaps = {}; for (const q of e.levels) for (const r of questReqs(q)) if (realLevel(r.skill) < r.level) gaps[r.skill] = Math.max(gaps[r.skill] || 0, r.level);
+  const gl = Object.entries(gaps).sort((a, b) => (b[1] - realLevel(b[0])) - (a[1] - realLevel(a[0])));
+  return `<div class="panel card"><h3><img src="${iconFile("Quest point cape.png")}" class="icon" alt="">Quest point cape</h3>
+    <p>${e.done.length} / ${n} quests · ${qpNow()} quest points · <b>${Math.round(100 * e.done.length / n)}%</b></p>
+    ${stackBar([["Done", e.done.length, "done"], ["Can start now", e.ready.length, "ready"], ["Need levels", e.levels.length, "lvl"], ["Need other quests first", e.quests.length, "blk"]], n)}
+    ${e.ready.length ? `<details class="small" open><summary><b>You can start ${e.ready.length} now</b></summary>${e.ready.map(q => `<a href="${q.wiki}" target="_blank" rel="noopener">${esc(q.name)}</a>`).join(" · ")}</details>` : ""}
+    ${gl.length ? `<details class="small"><summary><b>Levels that unlock ${e.levels.length} more</b></summary>${gl.map(([k, l]) => chipSkill(k, l, realLevel(k))).join(" ")}</details>` : ""}</div>`;
+}
+function diaryCapeCard() {
+  const tiers = TIERS.map(t => {
+    let done = 0, now = 0, blk = 0;
+    for (const a of DIARY_AREAS) {
+      if (diaryDone(a, t)) { done++; continue; }
+      const ts = (D.diaries?.[a]?.tiers[t]?.tasks || []).map((x, i) => ({ ...x, i })).filter(x => !diaryTaskDone(a, t, x.i));
+      const ok = ts.every(x => x.skills.every(r => realLevel(r.skill) >= r.level) && x.quests.every(q => questDone(q.name) || (q.started && questStarted(q.name))));
+      if (ok && D.diaries) now++; else blk++;
+    }
+    return { t, done, now, blk };
+  });
+  const finishable = [];
+  for (const t of TIERS) for (const a of DIARY_AREAS) if (!diaryDone(a, t) && TIERS.slice(0, TIERS.indexOf(t)).every(x => true)) {
+    const ts = (D.diaries?.[a]?.tiers[t]?.tasks || []).map((x, i) => ({ ...x, i })).filter(x => !diaryTaskDone(a, t, x.i));
+    if (D.diaries && ts.every(x => x.skills.every(r => realLevel(r.skill) >= r.level) && x.quests.every(q => questDone(q.name) || (q.started && questStarted(q.name))))) finishable.push(`${a} ${t} <span class="muted">(${ts.length} left)</span>`);
+  }
+  const dd = DIARY_AREAS.filter(a => diaryDone(a, "Elite")).length;
+  return `<div class="panel card"><h3><img src="${iconFile("Achievement diary cape.png")}" class="icon" alt="">Achievement diary cape</h3>
+    <p>${dd} / 12 elite diaries${S.imported?.diaries ? "" : ` <span class="small muted">(tick them on Goals &amp; diaries, or use WikiSync)</span>`}</p>
+    ${tiers.map(x => `<div class="tier-line"><span class="tl-name">${x.t}</span>${stackBar([["Done", x.done, "done"], ["Can finish now", x.now, "ready"], ["Need levels or quests", x.blk, "lvl"]], 12).split('<div class="sb-legend">')[0]}<span class="tl-n">${x.done}/12</span></div>`).join("")}
+    <div class="sb-legend"><span><i class="sb-done"></i>Done</span><span><i class="sb-ready"></i>Every task left is within your levels</span><span><i class="sb-lvl"></i>Needs levels or quests</span></div>
+    ${finishable.length ? `<details class="small" open><summary><b>Diaries you can finish now (${finishable.length})</b></summary>${finishable.join(" · ")}<div class="muted">Your levels and quests cover every task left; some tasks still need items or kills.</div></details>` : `<div class="small muted">No diary tier is fully within your levels yet. The Goals &amp; diaries tab shows what each one needs.</div>`}</div>`;
+}
 function diaryBars() {
   if (!D.diaries) return "";
   const tot = Object.fromEntries(TIERS.map(t => [t, [0, 0]])); let all = 0, allDone = 0;
@@ -857,6 +905,32 @@ function diaryNextPanel() {
 }
 
 /* ---- Combat Achievements (from WikiSync) ---- */
+function caStats() {
+  const C = D.ca, ids = S.imported?.caIds; if (!C || !ids) return null;
+  const done = new Set(ids), tiers = Object.keys(C.thresholds);
+  const all = Object.entries(C.tasks).map(([id, t]) => ({ id: +id, ...t }));
+  let pts = 0; for (const t of all) if (done.has(t.id)) pts += C.points[t.tier] || 0;
+  const cur = [...tiers].reverse().find(t => pts >= C.thresholds[t]), nxt = tiers.find(t => pts < C.thresholds[t]);
+  return { pts, cur, nxt, max: C.thresholds.Grandmaster, need: nxt ? C.thresholds[nxt] : null, per: tiers.map(t => { const ts = all.filter(x => x.tier === t); return [t, ts.filter(x => done.has(x.id)).length, ts.length]; }) };
+}
+// Dashboard: the account at a glance, as charts
+function glancePanel() {
+  if (!S.imported) return "";
+  const e = questEligibility(), nq = QUEST_LIST().length;
+  const sk = SKILLS().map(k => [k, Math.min(1, (XP[k] || 0) / xpFor(k, 99))]).sort((a, b) => a[1] - b[1]);
+  const tierDone = TIERS.map(t => [t, DIARY_AREAS.filter(a => diaryDone(a, t)).length]);
+  const ca = caStats();
+  const ring = (pct, label, sub) => `<div class="ring" style="--p:${(pct * 100).toFixed(1)}"><div><b>${Math.round(pct * 100)}%</b><span>${label}</span></div></div><div class="small muted ring-sub">${sub}</div>`;
+  return `<div class="section-title">Your account at a glance</div><div class="glance">
+    <div class="panel card g-card" data-go="max"><h3>Max cape</h3>${ring(maxPct() / 100, "to max", `${SKILLS().filter(k => realLevel(k) >= 99).length} / ${SKILLS().length} skills at 99`)}</div>
+    <div class="panel card g-card" data-go="route"><h3>Quests</h3>${ring(e.done.length / nq, "quests", `${e.done.length} / ${nq} done · ${qpNow()} QP`)}
+      ${stackBar([["Done", e.done.length, "done"], ["Can start", e.ready.length, "ready"], ["Need levels", e.levels.length, "lvl"], ["Need quests", e.quests.length, "blk"]], nq)}</div>
+    <div class="panel card g-card" data-go="goals"><h3>Achievement diaries</h3>${tierDone.map(([t, d]) => `<div class="tier-line"><span class="tl-name">${t}</span><div class="sbar"><div class="sb-done" style="flex:${d}"></div><div style="flex:${12 - d}"></div></div><span class="tl-n">${d}/12</span></div>`).join("")}</div>
+    <div class="panel card g-card" data-go="combat"><h3>Combat Achievements</h3>${ca ? `${ring(ca.pts / ca.max, "points", `${fmt(ca.pts)} points · tier: ${ca.cur || "none"}${ca.nxt ? ` · ${fmt(ca.need - ca.pts)} to ${ca.nxt}` : ""}`)}
+      ${ca.per.map(([t, d, n]) => `<div class="tier-line"><span class="tl-name">${t === "Grandmaster" ? "GM" : t}</span><div class="sbar"><div class="sb-done" style="flex:${d}"></div><div style="flex:${n - d}"></div></div><span class="tl-n">${d}/${n}</span></div>`).join("")}` : `<div class="small muted">Needs the WikiSync plugin in RuneLite.</div>`}</div>
+    <div class="panel card g-card g-wide" data-go="max"><h3>Every skill toward 99 <span class="small muted">(lowest first)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div></div>
+  </div>`;
+}
 function caPanel() {
   const C = D.ca; if (!C) return "";
   const ids = S.imported?.caIds;
@@ -1074,13 +1148,14 @@ function renderHome() {
   for (const g of activeGoals().filter(g => !goalMet(g))) for (const x of manualTodo(g)) ticks.push({ g, ...x });
   const tickList = ticks.slice(0, 10).map(x => `<label class="nl tick"><input type="checkbox" class="reqdone" data-k="${x.k}"><span><b>${esc(x.g.title)}</b> · ${esc(x.r.text || "")}</span>${x.r.wiki ? `<a class="qlink" href="${x.r.wiki}" target="_blank" rel="noopener">Wiki ↗</a>` : ""}</label>`).join("");
   const syncNote = hasSync() ? "" : `<div class="panel card small">📜 <b>Quests aren't on the OSRS hiscores.</b> Tick yours on the <a href="#route">Quest route</a> ("✔ Done everything up to here" is quickest), or turn on the <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync</a> plugin in RuneLite and press Refresh stats.</div>`;
-  $("#view").innerHTML = `${syncNote}${gainsCard()}${nextStepsCard(R)}<div class="hero">${hero}</div>
+  $("#view").innerHTML = `${syncNote}${gainsCard()}${nextStepsCard(R)}<div class="hero">${hero}</div>${glancePanel()}
     <div class="tiles">${tiles}
       <div class="tile" data-go="max"><h3>Max cape</h3><div class="big">${maxed} / ${SKILLS().length}</div><div class="small muted">skills at 99 · ${fmt(to99)} xp to go</div><div class="xpbar"><div style="width:${maxPct().toFixed(1)}%"></div><span>${maxPct().toFixed(1)}%</span></div></div>
       <div class="tile" data-go="training"><h3>Next training gap</h3><div class="small muted">${nextTrain ? `<b class="train">${sIcon(nextTrain.train[0].skill)}${nextTrain.train[0].skill} ${realLevel(nextTrain.train[0].skill)} → ${nextTrain.train[0].to}</b><br>${esc(trainHint(nextTrain.train[0]).method)}` : "Nothing to train right now"}</div></div></div>
     <div class="grid2"><div><div class="section-title">Coming up</div><div class="panel next-list">${upcoming || `<div class="nl muted">Nothing left.</div>`}</div></div>
       <div><div class="section-title">✋ Tick these off yourself <span class="small muted">(${ticks.length})</span></div><div class="panel next-list manual-list"><div class="nl small muted">Things no API shares (items, minigames, some kills). Tick each one once it's done.</div>${tickList || `<div class="nl muted">Nothing to tick right now.</div>`}${ticks.length > 10 ? `<div class="nl small muted">…and ${ticks.length - 10} more further along.</div>` : ""}</div></div></div>`;
   $$("#view .reqdone").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
+  $$(".g-card").forEach(c => c.onclick = e => { if (e.target.closest("a,summary,details")) return; showTab(c.dataset.go); });
   $$(".mode-switch button").forEach(b => b.onclick = () => { S.playMode = b.dataset.mode; save(); renderHome(); });
   const tp = $("#target-pick"); if (tp) tp.onchange = e => { S.target = e.target.value || null; save(); refresh(); };
   $$(".go-skill").forEach(a => a.onclick = e => { e.preventDefault(); S.trainSkill = a.dataset.s; S.trainFrom = null; S.trainTo = +a.dataset.to; save(); showTab("training"); });
