@@ -1262,8 +1262,8 @@ function refresh() {
   $("#crumbs").innerHTML = TAB === "home" ? "Planner" : `<a href="#home">Planner</a> › ${PAGES[TAB]}`;
   $(".content-grid").classList.toggle("wide", WIDE.has(TAB)); fillAccounts();
   const t = accountType();
-  $(".infobox-title").innerHTML = S.rsn ? `${accountBadge(true)}${esc(S.rsn)}${S.target && goalById(S.target) ? `<div class="acct-target">🎯 Aiming for: <b>${esc(goalById(S.target).title)}</b></div>` : ""}<div class="acct-type">${esc(ACCOUNT_TYPES[t][0])} account · ${S.gim ? "group ironman set by you" : "from hiscores"}${hasSync() ? " · WikiSync ✔" : ""}</div><a href="#" class="share-link small" onclick="copyShare();return false" title="Copy a link that opens this account">🔗 Copy share link</a>` : "No player loaded";
-  $("#gim").checked = !!S.gim;
+  $(".infobox-title").innerHTML = S.rsn ? `${accountBadge(true)}${esc(S.rsn)}${S.target && goalById(S.target) ? `<div class="acct-target">🎯 Aiming for: <b>${esc(goalById(S.target).title)}</b></div>` : ""}<div class="acct-type">${esc(ACCOUNT_TYPES[t][0])} account · ${S.gim ? "group ironman set by you" : "from hiscores"}${hasSync() ? " · WikiSync ✔" : ""}</div><label class="gim-inline" title="The hiscores can't tell group ironmen apart from standard accounts. Tick this for a group ironman."><input type="checkbox" id="gim" ${S.gim ? "checked" : ""}> This is a group ironman</label><a href="#" class="share-link small" onclick="copyShare();return false" title="Copy a link that opens this account">🔗 Copy share link</a>` : "No player loaded";
+  const gimBox = $("#gim"); if (gimBox) gimBox.onchange = e => { S.gim = e.target.checked; save(); refresh(); toast(S.gim ? "Group ironman: the route now follows the Ironman quest guide." : "Standard account."); };
   document.title = PAGES[TAB] + " · Path to Max OSRS";
   document.body.classList.toggle("no-rsn", !S.rsn);
   if (!S.rsn) { $("#page-title").textContent = "Welcome"; $("#crumbs").textContent = "Start here"; $(".content-grid").classList.add("wide"); return renderWelcome(); }
@@ -1452,7 +1452,6 @@ async function init() {
   for (const n of ["diaries", "ca"]) D[n] = await fetch(`/data/${n}.json`).then(r => r.ok ? r.json() : null).catch(() => null);
   GUIDES = D.guides;
   $("#rsn").value = S.rsn;
-  $("#gim").onchange = e => { S.gim = e.target.checked; save(); refresh(); toast(S.gim ? "Group ironman: the route now follows the Ironman quest guide." : "Standard account."); };
   $("#btn-import").onclick = () => { if (!S.rsn && !$("#rsn").value.trim()) return toast("Type an Old School name first, then press Enter or Load."); if (S.rsn && !$("#rsn").value.trim()) $("#rsn").value = S.rsn; importPlayer(true); };
   $("#rsn").onkeydown = e => { if (e.key === "Enter") importPlayer(true); };
   $("#btn-load").onclick = () => importPlayer(true);
