@@ -939,7 +939,7 @@ function caStats() {
 function glancePanel() {
   if (!S.imported) return "";
   const e = questEligibility(), nq = QUEST_LIST().length;
-  const sk = SKILLS().map(k => [k, Math.min(1, (XP[k] || 0) / xpFor(k, 99))]).sort((a, b) => a[1] - b[1]);
+  const sk = SKILLS().map(k => [k, Math.min(1, (XP[k] || 0) / xpFor(k, 99))]).sort((a, b) => b[1] - a[1]);
   const tierDone = TIERS.map(t => [t, DIARY_AREAS.filter(a => diaryDone(a, t)).length]);
   const ca = caStats();
   const ring = (pct, label, sub) => `<div class="ring" style="--p:${(pct * 100).toFixed(1)}"><div><b>${Math.round(pct * 100)}%</b><span>${label}</span></div></div><div class="small muted ring-sub">${sub}</div>`;
@@ -959,7 +959,7 @@ function glancePanel() {
   return `<div class="section-title">Your account at a glance <span class="small muted">(closest to done on the left)</span></div><div class="glance">
     ${cards.join("")}
     <div class="panel card g-card" data-go="max"><h3>Max cape</h3>${ring(maxPct() / 100, "to max", `${SKILLS().filter(k => realLevel(k) >= 99).length} / ${SKILLS().length} skills at 99`)}</div>
-    <div class="panel card g-card g-wide" data-go="max"><h3>Every skill toward 99 <span class="small muted">(lowest first)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div></div>
+    <div class="panel card g-card g-wide" data-go="max"><h3>Every skill toward 99 <span class="small muted">(closest first, left to right)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div></div>
   </div>`;
 }
 function caPanel() {
