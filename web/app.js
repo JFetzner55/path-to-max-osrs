@@ -921,13 +921,18 @@ function glancePanel() {
   const tierDone = TIERS.map(t => [t, DIARY_AREAS.filter(a => diaryDone(a, t)).length]);
   const ca = caStats();
   const ring = (pct, label, sub) => `<div class="ring" style="--p:${(pct * 100).toFixed(1)}"><div><b>${Math.round(pct * 100)}%</b><span>${label}</span></div></div><div class="small muted ring-sub">${sub}</div>`;
-  return `<div class="section-title">Your account at a glance</div><div class="glance">
+  // cards run left to right from closest to done to furthest; the max cape is always last
+  let dAll = 0, dDone = 0; for (const a of DIARY_AREAS) for (const t of TIERS) { const n = (D.diaries?.[a]?.tiers[t]?.tasks || []).length; dAll += n; for (let k = 0; k < n; k++) if (diaryTaskDone(a, t, k)) dDone++; }
+  const cards = [
+    [e.done.length / nq, `<div class="panel card g-card" data-go="route"><h3>Quests</h3>${ring(e.done.length / nq, "quests", `${e.done.length} / ${nq} done · ${qpNow()} QP`)}
+      ${stackBar([["Done", e.done.length, "done"], ["Can start", e.ready.length, "ready"], ["Need levels", e.levels.length, "lvl"], ["Need quests", e.quests.length, "blk"]], nq)}</div>`],
+    [dAll ? dDone / dAll : 0, `<div class="panel card g-card" data-go="goals"><h3>Achievement diaries</h3><div class="small muted" style="margin:-4px 0 6px">${dAll ? Math.round(100 * dDone / dAll) : 0}% of all tasks</div>${tierDone.map(([t, d]) => `<div class="tier-line"><span class="tl-name">${t}</span><div class="sbar"><div class="sb-done" style="flex:${d}"></div><div style="flex:${12 - d}"></div></div><span class="tl-n">${d}/12</span></div>`).join("")}</div>`],
+    [ca ? ca.pts / ca.max : -1, `<div class="panel card g-card" data-go="combat"><h3>Combat Achievements</h3>${ca ? `${ring(ca.pts / ca.max, "points", `${fmt(ca.pts)} points · tier: ${ca.cur || "none"}${ca.nxt ? ` · ${fmt(ca.need - ca.pts)} to ${ca.nxt}` : ""}`)}
+      ${ca.per.map(([t, d, n]) => `<div class="tier-line"><span class="tl-name">${t === "Grandmaster" ? "GM" : t}</span><div class="sbar"><div class="sb-done" style="flex:${d}"></div><div style="flex:${n - d}"></div></div><span class="tl-n">${d}/${n}</span></div>`).join("")}` : `<div class="small muted">Needs the WikiSync plugin in RuneLite.</div>`}</div>`],
+  ].sort((a, b) => b[0] - a[0]).map(c => c[1]);
+  return `<div class="section-title">Your account at a glance <span class="small muted">(closest to done on the left)</span></div><div class="glance">
+    ${cards.join("")}
     <div class="panel card g-card" data-go="max"><h3>Max cape</h3>${ring(maxPct() / 100, "to max", `${SKILLS().filter(k => realLevel(k) >= 99).length} / ${SKILLS().length} skills at 99`)}</div>
-    <div class="panel card g-card" data-go="route"><h3>Quests</h3>${ring(e.done.length / nq, "quests", `${e.done.length} / ${nq} done · ${qpNow()} QP`)}
-      ${stackBar([["Done", e.done.length, "done"], ["Can start", e.ready.length, "ready"], ["Need levels", e.levels.length, "lvl"], ["Need quests", e.quests.length, "blk"]], nq)}</div>
-    <div class="panel card g-card" data-go="goals"><h3>Achievement diaries</h3>${tierDone.map(([t, d]) => `<div class="tier-line"><span class="tl-name">${t}</span><div class="sbar"><div class="sb-done" style="flex:${d}"></div><div style="flex:${12 - d}"></div></div><span class="tl-n">${d}/12</span></div>`).join("")}</div>
-    <div class="panel card g-card" data-go="combat"><h3>Combat Achievements</h3>${ca ? `${ring(ca.pts / ca.max, "points", `${fmt(ca.pts)} points · tier: ${ca.cur || "none"}${ca.nxt ? ` · ${fmt(ca.need - ca.pts)} to ${ca.nxt}` : ""}`)}
-      ${ca.per.map(([t, d, n]) => `<div class="tier-line"><span class="tl-name">${t === "Grandmaster" ? "GM" : t}</span><div class="sbar"><div class="sb-done" style="flex:${d}"></div><div style="flex:${n - d}"></div></div><span class="tl-n">${d}/${n}</span></div>`).join("")}` : `<div class="small muted">Needs the WikiSync plugin in RuneLite.</div>`}</div>
     <div class="panel card g-card g-wide" data-go="max"><h3>Every skill toward 99 <span class="small muted">(lowest first)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div></div>
   </div>`;
 }
