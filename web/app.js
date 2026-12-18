@@ -192,7 +192,7 @@ function allGoals() {
 function activeGoals() { return allGoals().filter(g => !S.goalsDisabled[g.id]).sort((a, b) => a.phase - b.phase); }
 const goalById = id => allGoals().find(g => g.id === id);
 const AUTO_REQ_TYPES = ["quest", "skill", "qp", "all_quests", "max_skills"];
-function isManualReq(r) { return !AUTO_REQ_TYPES.includes(r.type); }
+function isManualReq(r) { if (r.type === "diary") return !S.imported?.diaries; return !AUTO_REQ_TYPES.includes(r.type); }
 function reqMet(g, r, i, lv = realLevel) {
   const k = g.id + ":" + i;
   switch (r.type) {

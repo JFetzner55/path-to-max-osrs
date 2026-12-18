@@ -71,7 +71,7 @@ GOALS = [
     {"id": "slayer_helm", "title": "Slayer helmet", "phase": 2, "wiki": w("Slayer helmet"),
      "requires": [S("Crafting", 55), M("Unlock 'Malevolent masquerade' for 400 Slayer points", "Slayer helmet")]},
     {"id": "god_cape", "title": "Imbued god cape (Mage Arena II)", "phase": 2, "wiki": w("Mage Arena II"),
-     "requires": [S("Magic", 75), M("Finish the Mage Arena I and II miniquests", "Mage Arena II")]},
+     "requires": [S("Magic", 75), Q("Mage Arena I"), Q("Mage Arena II")]},
     {"id": "hard_diaries", "title": "Key hard diaries", "phase": 2, "wiki": w("Achievement Diary"),
      "requires": [DI("Ardougne", "Hard"), DI("Varrock", "Hard"), DI("Morytania", "Hard"), DI("Lumbridge & Draynor", "Hard")]},
     # ---- Phase 3 ----
