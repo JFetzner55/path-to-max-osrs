@@ -537,7 +537,7 @@ function questChecklist() {
   const src = hasSync() ? `Filled in from WikiSync (${niceDate(S.imported.syncAt)}), boss kills and your ticks.` : `No WikiSync data for this account, so tick quests yourself (boss kills fill in some). <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync</a> ticks them for you.`;
   return `<details class="panel card" id="qchecklist" ${S.checklistOpen ? "open" : ""}><summary>Quest checklist (${done}/${all.length} done). ${src}</summary>
     <div class="toolbar" style="margin-top:8px"><input id="qsearch" placeholder="Search quests…" style="width:260px" value="${esc(S.qsearch || "")}"><span id="qmsg" class="small good"></span><span class="small muted">"＋prereqs" ticks the quest and everything it needs. Your ticks win over everything else.</span></div>
-    <div id="qlist" style="max-height:340px;overflow:auto;columns:2 300px">${all.map(q => `<div class="qitem" data-n="${esc(q.name.toLowerCase())}"><label><input type="checkbox" class="qdone" data-q="${esc(q.name)}" ${questDone(q.name) ? "checked" : ""}> ${esc(q.name)}</label> <a href="#" class="mark-tree small" data-q="${esc(q.name)}">＋prereqs</a></div>`).join("")}</div></details>`;
+    <div id="qlist" style="max-height:340px;overflow:auto;columns:2 300px">${all.map(q => `<div class="qitem" data-n="${esc(q.name.toLowerCase())}"><span class="cbrow"><input type="checkbox" class="qdone" data-q="${esc(q.name)}" ${questDone(q.name) ? "checked" : ""}> ${esc(q.name)}</span> <a href="#" class="mark-tree small" data-q="${esc(q.name)}">＋prereqs</a></div>`).join("")}</div></details>`;
 }
 function markTree(name) {
   const out = []; questClosure(name, out, new Set());
@@ -891,7 +891,7 @@ function diaryChecklist() {
   const sync = !!S.imported?.diaries;
   S.diaryOpen = S.diaryOpen || {};
   const taskLi = (a, t, x, i) => { const d = diaryTaskDone(a, t, i);
-    return `<li class="${d ? "dt-done" : ""}"><label><input type="checkbox" class="dtask" data-k="dtask:${a}:${t}:${i}" ${d ? "checked" : ""}> ${esc(x.task)}</label>
+    return `<li class="${d ? "dt-done" : ""}"><span class="cbrow"><input type="checkbox" class="dtask" data-k="dtask:${a}:${t}:${i}" ${d ? "checked" : ""}> ${esc(x.task)}</span>
       ${d ? "" : x.skills.map(r => chipSkill(r.skill, r.level, realLevel(r.skill), r.boostable ? "boost" : "")).join("") + x.quests.map(q => `<span class="chip ${questDone(q.name) || (q.started && questStarted(q.name)) ? "ok" : "need"}"><img src="${iconFile("Quest point icon.png")}">${q.started ? "Started: " : ""}${esc(q.name)}</span>`).join("")}</li>`; };
   const areas = DIARY_AREAS.filter(a => D.diaries[a]).map(a => {
     const tiers = TIERS.map(t => { const ts = D.diaries[a].tiers[t]?.tasks || []; const dn = ts.filter((x, i) => diaryTaskDone(a, t, i)).length; return { t, ts, dn }; });
@@ -1178,6 +1178,20 @@ function showTab(t, opts = {}) {
   if (TAB === "route" && !opts.keepScroll && PHONE()) { const h = $(".row.ihere"); if (h) h.scrollIntoView({ block: "center" }); }
 }
 const PHONE = () => window.matchMedia("(max-width:820px)").matches;
+const TAB_WORDS = [[/\b(Quest route)( page| tab)?\b/, "route"], [/\b(Training page|Training tab)\b/, "training"], [/\b(Combat (?:&|&amp;) bosses)( tab| page)?/, "combat"],
+  [/\b(Max cape tab|Max cape page)\b/, "max"], [/\b(Goals (?:&|&amp;) diaries)( tab| page)?/, "goals"], [/\b(Data (?:&|&amp;) settings)( tab| page)?/, "settings"], [/\b(Bank tab|Bank page)\b/, "bank"]];
+function tabLinks(root) {
+  if (!root) return;
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement.closest("a,button,select,option,script,style,h1,h2,.tab-link") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const hits = []; let n; while ((n = walk.nextNode())) if (TAB_WORDS.some(([re]) => re.test(n.nodeValue))) hits.push(n);
+  for (const node of hits) {
+    let html = esc(node.nodeValue);
+    for (const [re, tab] of TAB_WORDS) html = html.replace(new RegExp(re.source.replace("(?:&|&amp;)", "&amp;"), "g"), m => `<a href="#${tab}" class="tab-link" data-tab-link="${tab}">${m}</a>`);
+    const span = document.createElement("span"); span.innerHTML = html; node.replaceWith(...span.childNodes);
+  }
+}
+document.addEventListener("click", e => { const a = e.target.closest("[data-tab-link]"); if (!a) return; e.preventDefault(); showTab(a.dataset.tabLink); });
+
 function refresh() {
   computeXP(); computeQuests(); computeOwned(); renderSkills(); ROUTE = null;
   $$(".tabs button, .bottombar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === TAB));
@@ -1194,6 +1208,7 @@ function refresh() {
   document.body.classList.toggle("no-rsn", !S.rsn);
   if (!S.rsn) { $("#page-title").textContent = "Welcome"; $("#crumbs").textContent = "Start here"; $(".content-grid").classList.add("wide"); return renderWelcome(); }
   ({ home: renderHome, route: renderRoute, training: renderTraining, combat: renderCombat, max: renderMax, goals: renderGoals, bank: renderBank, settings: renderSettings })[TAB]();
+  if (TAB !== "route") tabLinks($("#view"));
 }
 
 /* ---------------- welcome and dashboard ---------------- */
@@ -1305,7 +1320,7 @@ function renderHome() {
   const upcoming = open.slice(0, 8).map((s, i) => `<div class="nl"><span class="num">${i + 1}</span><span class="st-${s.status}">${s.kind === "quest" ? esc(s.name) : s.kind === "act" ? esc(s.row.label) : "★ " + esc(goalById(s.id).title)}</span>${s.kind === "quest" ? `<a class="qlink" href="${D.quests.quests[s.name].quick_guide}" target="_blank" rel="noopener">Guide ↗</a>` : ""}${s.train.length ? `<span class="small train" style="margin-left:auto">needs ${s.train.map(t => `${t.skill} ${t.to}`).join(", ")}</span>` : ""}</div>`).join("");
   const ticks = [];
   for (const g of activeGoals().filter(g => !goalMet(g))) for (const x of manualTodo(g)) ticks.push({ g, ...x });
-  const tickList = ticks.slice(0, 10).map(x => `<label class="nl tick"><input type="checkbox" class="reqdone" data-k="${x.k}"><span><b>${esc(x.g.title)}</b> · ${esc(x.r.text || "")}</span>${x.r.wiki ? `<a class="qlink" href="${x.r.wiki}" target="_blank" rel="noopener">Wiki ↗</a>` : ""}</label>`).join("");
+  const tickList = ticks.slice(0, 10).map(x => `<div class="nl tick"><input type="checkbox" class="reqdone" data-k="${x.k}"><span><b>${esc(x.g.title)}</b> · ${esc(x.r.text || "")}</span>${x.r.wiki ? `<a class="qlink" href="${x.r.wiki}" target="_blank" rel="noopener">Wiki ↗</a>` : ""}</div>`).join("");
   const syncNote = hasSync() ? "" : `<div class="panel card small">📜 <b>Quests aren't on the OSRS hiscores.</b> Tick yours on the <a href="#route">Quest route</a> ("✔ Done everything up to here" is quickest), or turn on the <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync</a> plugin in RuneLite and press Refresh stats.</div>`;
   const strip = `<div class="acct-strip">${accountBadge()}<b>${esc(S.rsn)}</b><span>Total ${totalLevel()}</span><span>Combat ${combatLevel()}</span><span>QP ${qpNow()}</span></div>`;
   $("#view").innerHTML = `${strip}<div class="hero">${hero}</div>${syncNote}${gainsCard()}${nextStepsCard(R)}${glancePanel()}
