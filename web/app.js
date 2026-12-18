@@ -1005,12 +1005,12 @@ function glancePanel() {
   ].sort((a, b) => b[0] - a[0]).map(c => c[1]);
   const gSum = `Quests ${Math.round(100 * e.done.length / nq)}% · Diaries ${dAll ? Math.round(100 * dDone / dAll) : 0}% · Max ${Math.round(maxPct())}%`;
   const lvAvg = (SKILLS().reduce((a, k) => a + realLevel(k), 0) / SKILLS().length).toFixed(1);
-  return mfold("glance", "Account at a glance", gSum, `<div class="section-title">Your account at a glance <span class="small muted">(closest to done on the left)</span></div><div class="glance">
+  return mfold("glance", "Account at a glance", gSum, `<div class="section-title">Your account at a glance</div><div class="glance">
     ${cards.join("")}
     <div class="panel card g-card" data-go="max"><h3>Max cape</h3>${ring(maxPct() / 100, "to max", `${fmt(SKILLS().reduce((a, k) => a + Math.max(0, xpFor(k, 99) - (XP[k] || 0)), 0))} xp to go`)}
       ${tline("At 99", SKILLS().filter(k => realLevel(k) >= 99).length, SKILLS().length)}${tline("Total lvl", totalLevel(), 99 * SKILLS().length)}</div>
   </div>`) + mfold("skills", "Skills and XP", `Average level ${lvAvg} · ${SKILLS().filter(k => realLevel(k) >= 99).length} / ${SKILLS().length} at 99`, `<div class="section-title">Skills and XP</div><div class="glance-row2">
-    <div class="panel card g-card" data-go="max"><h3>Every skill toward 99 <span class="small muted">(closest first, left to right)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div>${skillStats()}</div>
+    <div class="panel card g-card" data-go="max"><h3>Every skill toward 99</h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div>${skillStats()}</div>
     ${xpCard()}
   </div>`);
 }
@@ -1331,6 +1331,8 @@ function refresh() {
   $(".content-grid").classList.toggle("wide", WIDE.has(TAB)); fillAccounts();
   const t = accountType();
   $(".infobox-title").innerHTML = S.rsn ? `${accountBadge(true)}${esc(S.rsn)}${S.target && goalById(S.target) ? `<div class="acct-target">🎯 Aiming for: <b>${esc(goalById(S.target).title)}</b></div>` : ""}<div class="acct-type">${esc(ACCOUNT_TYPES[t][0])} account · ${S.gim ? "group ironman set by you" : "from hiscores"}${hasSync() ? " · WikiSync ✔" : ""}</div><label class="gim-inline" title="The hiscores can't tell group ironmen apart from standard accounts. Tick this for a group ironman."><input type="checkbox" id="gim" ${S.gim ? "checked" : ""}> This is a group ironman</label><a href="#" class="share-link small" onclick="copyShare();return false" title="Copy a link that opens this account">🔗 Copy share link</a>` : "No player loaded";
+  const g3 = $("#gim3"); if (g3) { g3.checked = !!S.gim; g3.onchange = e => { S.gim = e.target.checked; save(); refresh(); }; }
+  $(".side-acct-extra")?.toggleAttribute("hidden", !S.rsn);
   const gimBox = $("#gim"); if (gimBox) gimBox.onchange = e => { S.gim = e.target.checked; save(); refresh(); toast(S.gim ? "Group ironman: the route now follows the Ironman quest guide." : "Standard account."); };
   document.title = PAGES[TAB] + " · Path to Max OSRS";
   document.body.classList.toggle("no-rsn", !S.rsn);
@@ -1459,9 +1461,7 @@ function renderHome() {
   const strip = `<div class="acct-strip">${accountBadge()}<b>${esc(S.rsn)}</b><span>Total ${totalLevel()}</span><span>Combat ${combatLevel()}</span><span>QP ${qpNow()}</span></div>`;
   const phaseSum = Object.keys(byPhase).sort().map(p => { const st = byPhase[p]; return `P${p} ${st.filter(s => s.status === "green").length}/${st.length}`; }).join(" · ");
   $("#view").innerHTML = `${strip}<div class="home-top"><div class="home-main"><div class="hero">${hero}</div>${syncNote}${gainsCard()}${nextStepsCard(R)}</div><div class="home-side">${mfold("stats", "Levels and stats", `Total ${totalLevel()} · Combat ${combatLevel()} · QP ${qpNow()}`, "")}</div></div>${glancePanel()}
-    ${mfold("phases", "Your route by phase", phaseSum, `<div class="section-title">Your route by phase</div><div class="tiles">${tiles}
-      <div class="tile" data-go="max"><h3>Max cape</h3><div class="big">${maxed} / ${SKILLS().length}</div><div class="small muted">skills at 99 · ${fmt(to99)} xp to go</div><div class="xpbar"><div style="width:${maxPct().toFixed(1)}%"></div><span>${maxPct().toFixed(1)}%</span></div></div>
-      <div class="tile" data-go="training"><h3>Next training gap</h3><div class="small muted">${nextTrain ? `<b class="train">${sIcon(nextTrain.train[0].skill)}${nextTrain.train[0].skill} ${realLevel(nextTrain.train[0].skill)} → ${nextTrain.train[0].to}</b><br>${esc(trainHint(nextTrain.train[0]).method)}` : "Nothing to train right now"}</div></div></div>`)}
+    ${mfold("phases", "Your route by phase", phaseSum, `<div class="section-title">Your route by phase</div><div class="tiles">${tiles}</div>`)}
     ${mfold("upcoming", "Coming up · tick yourself", `${open.length} steps left · ${ticks.length} to tick`, `<div class="grid2 eq"><div><div class="section-title">Coming up</div><div class="panel next-list">${upcoming || `<div class="nl muted">Nothing left.</div>`}</div></div>
       <div><div class="section-title">✋ Tick these off yourself <span class="small muted">(${ticks.length})</span></div><div class="panel next-list manual-list"><div class="nl small muted">Things no API shares (items, minigames, some kills). Tick each one once it's done.</div>${tickList || `<div class="nl muted">Nothing to tick right now.</div>`}${ticks.length > 10 ? `<div class="nl small muted">…and ${ticks.length - 10} more further along.</div>` : ""}${tickedHtml}</div></div></div>`)}`;
   const side = $(".home-side details"); if (side && IB) side.appendChild(IB);
@@ -1537,6 +1537,7 @@ async function init() {
   $("#menu-btn").onclick = () => document.body.classList.toggle("nav-open");
   window.addEventListener("popstate", () => { const t = location.hash.slice(1); if (PAGES[t] && t !== TAB) { TAB = t; refresh(); } });
   setupSearch();
+  { const a = $("#import-status"), b = $("#import-status2"); if (a && b) { const cp = () => { b.textContent = a.textContent; }; cp(); new MutationObserver(cp).observe(a, { childList: true, characterData: true, subtree: true }); } }
   acctMenu($("#rsn"), n => useAccount(n));
   acctMenu($("#rsn2"), n => useAccount(n));
   $("#rsn2").value = S.rsn;

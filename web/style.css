@@ -725,3 +725,9 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 .am-now{font-size:11px;color:#4a7a2a;margin-left:6px}
 .am-x{width:36px;flex:none;background:none;border:none;border-left:1px solid #e6dcc6;color:#8a7a5c;font-size:18px;line-height:1;cursor:pointer;height:auto!important;padding:0!important}
 .am-x:hover{background:#f3d6d2;color:#a3261c}
+.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}@media (max-width:1100px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.side-box.show-sm{padding:8px 12px 12px}.side-box .rsn-row{display:flex;gap:6px;margin-bottom:6px!important}.side-box .rsn-row input{flex:1;min-width:0;height:36px;box-sizing:border-box}.side-box .rsn-row .btn{height:36px}
+.side-acct-extra{display:flex;flex-direction:column;gap:6px;font-size:12px}.side-acct-extra .gim-switch{display:flex;align-items:center;gap:6px;color:#e6d6ab}
+/* phone menu: scrolls clear of the bottom tab bar, so the last links (Switch to RuneScape 3) are always reachable */
+@media (max-width:820px){.sidebar{overflow-y:auto!important;-webkit-overflow-scrolling:touch;height:calc(100dvh - var(--mh,52px))!important}.sidebar .side-inner{padding-bottom:96px}
+  .side-inner{display:flex;flex-direction:column}.side-inner .side-switch{order:-1;margin:4px 12px 12px}}
