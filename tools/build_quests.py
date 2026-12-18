@@ -60,6 +60,9 @@ def clean(t):
     t = re.sub(r"\{\{(?:SCP|Skill clickpic)\|([^|}]+)(?:\|(\d+))?[^}]*\}\}", lambda m: (m.group(2) + " " if m.group(2) else "") + m.group(1), t)
     t = re.sub(r"\{\{plink\|([^|}]+)(?:\|txt=([^}]+))?[^}]*\}\}", lambda m: m.group(2) or m.group(1), t)
     t = re.sub(r"\{\{Checklist\|", "", t)
+    t = re.sub(r"\{\{FloorNumber\|(?:uk=)?(\d)[^}]*\}\}", lambda m: (["ground", "first", "second", "third", "fourth", "fifth"][int(m.group(1))] if int(m.group(1)) < 6 else m.group(1)) + " floor", t)
+    t = re.sub(r"\{\{[Cc]oins\|([\d,]+)[^}]*\}\}", lambda m: m.group(1) + " coins", t)
+    t = re.sub(r"\{\{Boostable[^}]*\}\}", "(boostable)", t)
     t = re.sub(r"\{\{[^{}]*\}\}", "", t)
     t = re.sub(r"\[\[(?:File|Image):[^\]]*\]\]", "", t)
     t = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]+)\]\]", r"\1", t)
@@ -105,7 +108,7 @@ def parse_guide(title):
                 info = clean(texty[-2])
             loc = clean(texty[-1]) if texty else ""
             steps.append({"type": "row", "id": row["id"], "label": label, "page": page, "xp": xp, "qp": qp,
-                          "note": info[:700], "location": loc[:80],
+                          "note": info[:4000], "location": loc[:80],
                           "partial": bool(re.search(r"^(partial|partially|start)", label, re.I))})
         row = None
 

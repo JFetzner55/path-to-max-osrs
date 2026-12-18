@@ -16,6 +16,10 @@
     <input id="search" type="search" placeholder="Search quests, skills, goals…" autocomplete="off" spellcheck="false">
     <div id="search-results" class="search-results" hidden></div>
   </div>
+  <form class="wiki-search" action="https://oldschool.runescape.wiki/" method="get" target="_blank" rel="noopener" title="Opens the Old School RuneScape Wiki in a new tab with your search">
+    <label class="toplabel" for="wiki-q">OSRS Wiki</label>
+    <div class="rsn-row"><input id="wiki-q" name="search" type="search" placeholder="Search the wiki…" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Search ↗</button></div>
+  </form>
   <div class="account">
     <div class="topfield" id="rsn-wrap"><label class="toplabel" for="rsn">Account <span class="toplabel-hint">· type a name or pick a saved one</span></label><div class="rsn-row"><input id="rsn" value="" placeholder="Old School name" maxlength="12" spellcheck="false" list="acct-list" autocomplete="off" title="Type an Old School RuneScape name and press Enter or Load. Click the arrow for accounts saved in this browser."><button id="btn-load" class="btn" type="button" title="Load this account">Load</button></div></div>
     <datalist id="acct-list"></datalist>

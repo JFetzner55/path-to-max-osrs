@@ -501,3 +501,21 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 .gim-switch{display:flex;gap:6px;align-items:center;margin-top:6px;font-size:12px}
 .theme-osrs .btn.gold,.theme-osrs #btn-import{background:linear-gradient(#6b6966,#3b3a37);color:var(--osrs-gold);border:1px solid var(--osrs-stone);text-shadow:1px 1px 0 #000}
 .theme-osrs .btn.gold:hover,.theme-osrs #btn-import:hover{background:linear-gradient(#7d7b77,#4a4945);color:#ffe2a0}
+/* OSRS Wiki search box in the header */
+.masthead .wiki-search{display:flex;flex-direction:column;align-self:flex-end;flex:0 1 270px;min-width:200px}
+.masthead .wiki-search .rsn-row{display:flex;gap:4px}
+.masthead .wiki-search input{flex:1;min-width:0}
+.masthead .search-wrap{flex:1 1 260px;max-width:420px}
+@media (max-width:1100px){.masthead .wiki-search{display:none}}
+/* Route: notes column like the RS3 site */
+.quest-table .row,.quest-table .row-head{grid-template-columns:22px minmax(220px,1.1fr) minmax(200px,1fr) auto}
+.quest-table .row .details{grid-column:2/5}
+.quest-table .train-row>div:nth-child(2),.quest-table .info-row .span2{grid-column:2/4}
+.rnotes{font-size:13px;line-height:1.35;color:#3b3226}.rnotes p{margin:0 0 3px}.rnotes ul{margin:0;padding-left:16px}.rnotes li{margin:0 0 2px}
+.train-line{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.train-what{color:#27455c}.train-what b{color:#153049}
+.theme-osrs .chip.need{background:#f8e6bf;border-color:#c99a2e;color:#7a5300}
+@media (max-width:700px){.quest-table .row,.quest-table .row-head{grid-template-columns:20px 1fr}.quest-table .rnotes,.quest-table .after{grid-column:2}.quest-table .row-head span:nth-child(3){display:none}.quest-table .train-row>div:nth-child(2),.quest-table .info-row .span2{grid-column:2}}
+.rnotes.long:not(.full) .nb{max-height:6.9em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent)}
+.notes-more{font-size:12px;font-weight:600}
+.quest-table .row.status-green:not(.open) .rnotes{opacity:.6}
+@media (max-width:700px){.quest-table .rnotes:empty{display:none}}

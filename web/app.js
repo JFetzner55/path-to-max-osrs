@@ -419,7 +419,7 @@ function renderRoute() {
       <table><tr><th>Skill</th><th>Now → needed</th><th class="num">From quests</th><th class="num">You train</th><th>Start with (wiki guide)</th></tr>` +
       trl.map(t => { const h = trainHint({ skill: t.skill, fromXp: t.firstXp });
         return `<tr><td>${sIcon(t.skill)}${t.skill}</td><td>${t.from} → ${t.to}</td><td class="num good">${fmt(t.quest)} xp</td><td class="num">${fmt(t.xp)} xp</td><td><a href="#" class="train-link" data-skill="${t.skill}" data-to="${t.to}" data-from="${t.first}">${esc(h.method)}</a></td></tr>`; }).join("") + `</table></details>`;
-    html += `<div class="panel quest-table"><div class="row row-head"><span>✓</span><span>Step</span><span>Levels after</span></div>` + st.map(x => trainRows(x) + rowHtml(x)).join("") + `</div>`;
+    html += `<div class="panel quest-table"><div class="row row-head"><span>✓</span><span>Step</span><span>Notes (while you're here)</span><span>Levels after</span></div>` + st.map(x => trainRows(x) + rowHtml(x)).join("") + `</div>`;
   }
   $("#view").innerHTML = html;
   bindRoute();
@@ -429,16 +429,28 @@ function trainRows(s) {
   return s.train.map(t => {
     const h = trainHint(t), done = realLevel(t.skill) >= t.to;
     return `<div class="row train-row ${done ? "status-green" : ""}"><span class="tr-icon">⚒</span>
-      <div>Train ${sIcon(t.skill)}<b>${t.skill}</b> ${t.from} → ${t.to} <span class="muted">(~${fmt(t.xp)} xp${t.boostable ? ", boostable" : ""}${t.guide ? ", the guide's step" : ""}${t.why ? " " + esc(t.why) : ""})</span>
-        · <a href="#" class="train-link" data-skill="${t.skill}" data-to="${t.to}" data-from="${t.from}">${esc(h.method)}</a></div>
+      <div class="train-line"><span class="train-what">Train ${sIcon(t.skill)}<b>${t.skill}</b> ${done ? `${t.to} ✔` : `${Math.max(t.from, realLevel(t.skill))} → ${t.to}`}</span> <span class="muted">(~${fmt(t.xp)} xp${t.boostable ? ", boostable" : ""}${t.guide ? ", the guide's step" : ""}${t.why ? " " + esc(t.why) : ""})</span>
+        ${done ? "" : `<a href="#" class="train-link" data-skill="${t.skill}" data-to="${t.to}" data-from="${t.from}">How to train →</a> <span class="small muted">${esc(h.method)}</span>`}</div>
       <div class="after">${sIcon(t.skill)}${t.to}</div></div>`;
   }).join("");
+}
+function notesHtml(t) {
+  if (!t) return `<div class="rnotes"></div>`;
+  let html = "", inList = false;
+  for (const l of String(t).split(/\n+/).map(x => x.trim()).filter(Boolean)) {
+    const li = /^[•*]/.test(l);
+    if (li && !inList) { html += "<ul>"; inList = true; }
+    if (!li && inList) { html += "</ul>"; inList = false; }
+    html += li ? `<li>${esc(l.replace(/^[•*]\s*/, ""))}</li>` : `<p>${esc(l)}</p>`;
+  }
+  html += inList ? "</ul>" : "";
+  return String(t).length > 320 ? `<div class="rnotes long"><div class="nb">${html}</div><a href="#" class="notes-more">Show all notes ▾</a></div>` : `<div class="rnotes">${html}</div>`;
 }
 function afterHtml(s) { return s.after.map(([k, l]) => `<span class="after-i" title="${k} will be ${l} after this step">${sIcon(k)}${k} ${l}</span>`).join(" "); }
 function rowHtml(s) {
   const key = stepKey(s), open = S.openRows[key] ? "open" : "";
   const upTo = `<a href="#" class="mark-upto" data-i="${s.idx}" title="Tick every quest and step above this one, and this one">✔ Done everything up to here</a>`;
-  if (s.kind === "info") return `<div class="row info-row"><span class="tr-icon">ℹ</span><div>${esc(s.text)}</div><div class="after"></div></div>`;
+  if (s.kind === "info") return `<div class="row info-row"><span class="tr-icon">ℹ</span><div class="span2">${esc(s.text)}</div><div class="after"></div></div>`;
   if (s.kind === "quest") {
     const q = D.quests.quests[s.name], r = s.row || {};
     const chips = questReqs(q).map(x => chipSkill(x.skill, x.level, realLevel(x.skill), x.boostable ? "boost" : "") + (x.boostable ? `<span class="small muted">boostable</span>` : "")).join("") +
@@ -451,11 +463,12 @@ function rowHtml(s) {
       <div><span class="qname toggle">${esc(s.name.replace(/^Recipe for Disaster\//, "RFD: "))}</span><a class="qlink" href="${q.quick_guide}" target="_blank" rel="noopener">Guide ↗</a><a class="qlink" href="${q.wiki}" target="_blank" rel="noopener">Wiki ↗</a>${whyDone(s.name)}${s.started ? `<span class="tag prog">started</span>` : ""}${qol.length ? `<span class="tag qol" title="${esc(qol.map(u => u.text).join(" · "))}">QoL</span>` : ""} <span class="small muted">${esc(q.difficulty || "")}${q.type !== "quest" ? " · " + q.type : ""}${s.extra ? " · not in the guide" : ""}</span>
         <img class="icon" src="${iconFile("Quest point icon.png")}" style="width:14px;height:14px;margin-left:6px">${q.qp}
         <div class="chips">${chips}</div></div>
+      ${notesHtml(r.note)}
       <div class="after">${afterHtml(s)}</div>
       <div class="details">${q.prereq_quests.length ? "Needs: " + q.prereq_quests.map(n => `<span class="${questDone(n) ? "good" : "warn"}">${esc(n)}</span>`).join(", ") + "<br>" : ""}
         ${q.partial_prereqs?.length ? "Started: " + q.partial_prereqs.map(esc).join(", ") + "<br>" : ""}
         ${q.other_reqs.length ? "Also: " + esc(q.other_reqs.join("; ")) + "<br>" : ""}
-        ${xp ? `<b>XP in this guide:</b> ${xp}<br>` : ""}${r.note ? `<i>Guide: ${esc(r.note)}</i><br>` : ""}
+        ${xp ? `<b>XP in this guide:</b> ${xp}<br>` : ""}
         ${qol.length ? `<div class="unlocks"><b>Notable unlocks:</b> ${qol.map(u => `<span class="qol-text">★ ${esc(u.text)}</span>`).join(" · ")}</div>` : ""}
         <a href="#" class="mark-tree" data-q="${esc(s.name)}">Mark this and all its prerequisites done</a> · ${upTo}</div></div>`;
   }
@@ -465,8 +478,9 @@ function rowHtml(s) {
       <input type="checkbox" class="actdone" data-k="${esc(s.key)}" ${s.status === "green" ? "checked" : ""} title="Tick when done">
       <div><span class="qname toggle">${esc(r.label.replace(/\n/g, " · "))}</span>${r.page ? `<a class="qlink" href="${wurl(r.page)}" target="_blank" rel="noopener">Wiki ↗</a>` : ""}${activityWhy(r)}${s.status !== "green" && !DIARY_RE.test(r.label) ? `<span class="tag manual" title="The site can't see this; tick it when done">✋ tick yourself</span>` : ""}
         <span class="small muted">${esc(r.location || "")}</span></div>
+      ${notesHtml(r.note)}
       <div class="after">${afterHtml(s)}</div>
-      <div class="details">${r.note ? `<i>Guide: ${esc(r.note)}</i><br>` : ""}${Object.keys(r.xp || {}).length ? `<b>XP in this guide:</b> ${Object.entries(r.xp).map(([k, x]) => `${sIcon(k)}${fmt(x)} ${k}`).join(", ")}<br>` : ""}${upTo}</div></div>`;
+      <div class="details">${Object.keys(r.xp || {}).length ? `<b>XP in this guide:</b> ${Object.entries(r.xp).map(([k, x]) => `${sIcon(k)}${fmt(x)} ${k}`).join(", ")}<br>` : ""}${upTo}</div></div>`;
   }
   const g = goalById(s.id);
   const reqs = (g.requires || []).map((r, i) => {
@@ -486,7 +500,7 @@ function rowHtml(s) {
     <input type="checkbox" class="gdone" data-g="${g.id}" ${s.status === "green" ? "checked" : ""} title="Mark goal done">
     <div><span class="qname toggle cinzel">★ ${esc(g.title)}</span>${g.priority ? `<span class="tag prio">priority</span>` : ""}${g.qol ? `<span class="tag qol">QoL</span>` : ""}${g.challenge ? `<span class="tag combat">combat challenge</span>` : ""}${s.status !== "green" && todo ? `<span class="tag manual">✋ ${todo} to tick</span>` : ""}
       <div class="details">${reqs}${g.wiki ? `<a href="${g.wiki}" target="_blank" rel="noopener">Wiki</a>` : ""}</div></div>
-    <div class="after">${afterHtml(s)}</div></div>`;
+    <div class="rnotes"></div><div class="after">${afterHtml(s)}</div></div>`;
 }
 function questChecklist() {
   const all = Object.values(D.quests.quests).filter(q => !q.removed && q.name !== "Recipe for Disaster").sort((a, b) => a.name.localeCompare(b.name));
@@ -523,6 +537,7 @@ function bindRoute() {
   $$(".reqdone").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
   $$(".mark-tree").forEach(a => a.onclick = e => { e.preventDefault(); markTree(a.dataset.q); });
   $$(".mark-upto").forEach(a => a.onclick = e => { e.preventDefault(); if (confirm("Tick every quest and step up to and including this one?")) markUpTo(+a.dataset.i); });
+  $$(".notes-more").forEach(a => a.onclick = e => { e.preventDefault(); e.stopPropagation(); const n = a.parentElement.classList.toggle("full"); a.textContent = n ? "Show less ▴" : "Show all notes ▾"; });
   $$(".train-link").forEach(a => a.onclick = e => { e.preventDefault(); S.trainSkill = a.dataset.skill; S.trainTo = +a.dataset.to; S.trainFrom = a.dataset.from ? +a.dataset.from : null; save(); showTab("training"); });
   const qs = $("#qsearch");
   if (qs) { qs.oninput = () => { S.qsearch = qs.value; const t = qs.value.toLowerCase(); $$(".qitem").forEach(d => d.style.display = d.dataset.n.includes(t) ? "" : "none"); }; qs.oninput(); }
@@ -963,6 +978,7 @@ function setupSearch() {
   const pick = r => {
     if (!r) return;
     out.hidden = true; box.value = ""; box.blur();
+    if (r.kind === "wiki") return window.open("https://oldschool.runescape.wiki/?search=" + encodeURIComponent(r.key), "_blank", "noopener");
     if (r.kind === "skill") { S.trainSkill = r.key; S.trainFrom = null; S.trainTo = Math.min(99, realLevel(r.key) + 1); save(); return showTab("training"); }
     const st = buildRoute().steps.find(s => stepKey(s) === r.key);
     if (st) { S.phaseOpen = S.phaseOpen || {}; S.phaseOpen[st.phase] = true; S.openRows[r.key] = true; save(); showTab("route"); jumpToRow(r.key); }
@@ -976,7 +992,7 @@ function setupSearch() {
     for (const g of allGoals()) if (g.title.toLowerCase().includes(q)) res.push({ kind: "goal", label: g.title, key: g.id });
     for (const n of Object.keys(D.quests.quests)) if (n.toLowerCase().includes(q)) res.push({ kind: D.quests.quests[n].type, label: n, key: n });
     res.sort((a, b) => (a.label.toLowerCase().startsWith(q) ? 0 : 1) - (b.label.toLowerCase().startsWith(q) ? 0 : 1));
-    items = res.slice(0, 12); sel = 0;
+    items = res.slice(0, 12); items.push({ kind: "wiki", label: `Search the OSRS Wiki for "${box.value.trim()}" ↗`, key: box.value.trim() }); sel = 0;
     out.innerHTML = items.length ? items.map((r, i) => `<a href="#" data-i="${i}" class="${i === 0 ? "sel" : ""}">${r.kind === "skill" ? sIcon(r.key) : ""}${esc(r.label)}<span class="kind">${r.kind}</span></a>`).join("") : `<a class="muted">No matches</a>`;
     out.hidden = false;
     $$("a[data-i]", out).forEach(a => a.onmousedown = e => { e.preventDefault(); pick(items[+a.dataset.i]); });
