@@ -543,6 +543,13 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 .quest-table .row.status-green:not(.open) .rnotes{opacity:.6}
 @media (max-width:700px){.quest-table .rnotes:empty{display:none}}
 
+/* Bank page */
+.bank-form { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; }
+.bank-form label { display: flex; flex-direction: column; gap: 3px; flex: 1 1 160px; }
+#bm-paste { width: 100%; box-sizing: border-box; margin: 8px 0 4px; font-family: monospace; font-size: 12px; }
+.bank-table td .icon { width: 20px; height: 20px; object-fit: contain; }
+.tag.owned { font-size: 11px; }
+
 /* ===== Phone layout (Dec 2026): bottom tab bar, slim header, folded route, tables as cards ===== */
 .bottombar,.name-chip,.icon-btn,.acct-strip{display:none}
 .next-bar{position:sticky;top:var(--mh,52px);z-index:6;display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:8px 12px;background:var(--panel2,#141c27);border:1px solid var(--gold,#c9a45c);border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.35)}

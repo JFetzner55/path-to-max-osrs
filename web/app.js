@@ -23,14 +23,15 @@ let D = {}, S = {}, XP = {}, ROUTE = null, QD = {}, GUIDES = {};
 function defaults() {
   return {
     rsn: "", players: {}, mainStyle: "Melee", imported: null, manualXp: {}, manualQuests: {}, actDone: {}, goalsDone: {}, reqDone: {},
-    goalsDisabled: {}, goalPhase: {}, customGoals: [], openRows: {}, trainSkill: null, trainFrom: null, trainTo: null, gim: false, guideChoice: "auto"
+    goalsDisabled: {}, goalPhase: {}, customGoals: [], openRows: {}, trainSkill: null, trainFrom: null, trainTo: null, gim: false, guideChoice: "auto",
+    bank: null, groupiron: null
   };
 }
 function load() { try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { S = defaults(); } }
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
 // Progress that belongs to one account; kept per name so several people (or alts) can use the same browser.
 const PER_PLAYER = ["imported", "manualXp", "manualQuests", "actDone", "goalsDone", "reqDone", "mainStyle", "target", "gim", "guideChoice",
-  "goalsDisabled", "goalPhase", "customGoals", "trainSkill", "trainFrom", "trainTo", "phaseOpen", "playMode", "baseline", "canStart"];
+  "goalsDisabled", "goalPhase", "customGoals", "trainSkill", "trainFrom", "trainTo", "phaseOpen", "playMode", "baseline", "canStart", "bank"];
 function switchPlayer(newRsn) {
   const old = (S.rsn || "").trim(), nu = (newRsn || "").trim();
   if (old.toLowerCase() === nu.toLowerCase()) { S.rsn = nu; return; }
@@ -150,6 +151,7 @@ async function importPlayer(force) {
       ca: ws?.combat_achievements ?? null, caIds: ws?.ca_ids || null, clog: ws?.collectionLogItemCount ?? null, sources: r.sources };
     save(); st.textContent = `Updated ${niceDate(r.fetched_at)}`; busy(false);
     refresh(); if (!S.baseline) { S.baseline = snapshot(); save(); } if (hsOk) toast(`Loaded ${typed}${ws ? " (with WikiSync quests and diaries)" : ""}.`);
+    if (S.groupiron?.group) syncGroupiron(true);
   } catch (e) { console.error(e); st.textContent = ""; busy(false); $("#rsn").value = S.rsn || ""; toast("Couldn't reach the hiscores right now. Try again in a minute.", true); }
 }
 function guessStyle(xp) {
@@ -776,12 +778,14 @@ function renderMax() {
 
 /* ---- Combat & bosses ---- */
 const price = n => D.prices[n]?.price;
+function ownedTag(name, short) { const o = owned(name); if (!o) return ""; const w = [...o.where].join(", ");
+  return ` <span class="tag ok owned" title="You have ${fmt(o.qty)} (${esc(w)})">✓${short ? "" : " owned"}</span>`; }
 function renderCombat() {
   const style = STYLE_SKILLS[S.mainStyle] ? S.mainStyle : "Melee";
   const lvl = Math.min(...STYLE_SKILLS[style].map(realLevel));
   const tiers = D.combat.gear[style] || [];
   const cur = [...tiers].reverse().find(t => t.level <= lvl), nxt = tiers.find(t => t.level > lvl);
-  const list = t => t ? [...t.weapons, ...t.armour].map(it => `<div>${itemIcon(it)}${wikiLink(it)} <span class="small muted">${price(it) ? gp(price(it)) : D.prices[it] && !D.prices[it].tradeable ? "not on the GE" : ""}</span></div>`).join("") : "<i>None</i>";
+  const list = t => t ? [...t.weapons, ...t.armour].map(it => `<div>${itemIcon(it)}${wikiLink(it)}${ownedTag(it)} <span class="small muted">${price(it) ? gp(price(it)) : D.prices[it] && !D.prices[it].tradeable ? "not on the GE" : ""}</span></div>`).join("") : "<i>None</i>";
   const acts = S.imported?.activities || {};
   const bosses = Object.entries(acts).filter(([k]) => !/^(Clue|League|Deadman|Bounty|LMS|PvP|Soul Wars|Colosseum Glory|Grid|Collections|Rifts)/.test(k)).sort((a, b) => b[1] - a[1]);
   const clues = Object.entries(acts).filter(([k]) => /^Clue/.test(k));
@@ -794,7 +798,7 @@ function renderCombat() {
     <div class="small muted">A common upgrade path by ${STYLE_SKILLS[style].join(" & ")} level. This is this site's list, not a wiki guide; every item links to its wiki page for exact requirements (many also need Defence, quests or a boss drop). Prices are the OSRS Wiki's live GE prices${isIron() ? ", for reference only on an ironman" : ""}.</div>
     <div class="panel card"><table class="ladder"><tr><th>Level</th><th>Weapon</th><th>Armour and extras</th><th class="num">Tradeable pieces</th></tr>${tiers.map(t => {
       const cost = [...t.weapons, ...t.armour].reduce((x, i) => x + (price(i) || 0), 0), here = t === cur;
-      return `<tr class="${here ? "you-here" : t.level <= lvl ? "past" : ""}"><td><b>${t.level}</b>${here ? ` <span class="tag ok">you</span>` : t === nxt ? ` <span class="tag prio">next</span>` : ""}</td><td>${t.weapons.map(i => itemIcon(i) + wikiLink(i)).join("<br>")}</td><td class="small">${t.armour.map(i => wikiLink(i)).join(", ")}</td><td class="num">${cost ? gp(cost) : "–"}</td></tr>`;
+      return `<tr class="${here ? "you-here" : t.level <= lvl ? "past" : ""}"><td><b>${t.level}</b>${here ? ` <span class="tag ok">you</span>` : t === nxt ? ` <span class="tag prio">next</span>` : ""}</td><td>${t.weapons.map(i => itemIcon(i) + wikiLink(i) + ownedTag(i)).join("<br>")}</td><td class="small">${t.armour.map(i => wikiLink(i) + ownedTag(i, true)).join(", ")}</td><td class="num">${cost ? gp(cost) : "–"}</td></tr>`;
     }).join("")}</table></div>
     <h3 style="margin:14px 0 6px">Your boss kills (OSRS hiscores)</h3>
     <div class="small muted">Kill counts only show on the hiscores once you have enough kills to be ranked. Some of them prove quests are done (for example Vorkath means Dragon Slayer II).</div>
@@ -1001,6 +1005,105 @@ function renderGoals() {
   };
 }
 
+/* ---- Bank ----
+   Two sources, both from common RuneLite plugins: groupiron.men (Group Ironmen Tracker plugin, synced automatically) and
+   a paste of Bank Memory's "Copy item data to clipboard" (any account). Item names and GE prices: OSRS Wiki prices API. */
+let ITEMS = null, OWN = {};
+const BANK_PARTS = { bank: "bank", equipment: "worn", inventory: "inventory", seed_vault: "seed vault", rune_pouch: "rune pouch" };
+async function loadItems() { if (ITEMS) return ITEMS; try { ITEMS = await fetch("/api/items").then(r => r.json()); } catch { ITEMS = {}; } return ITEMS; }
+const itemName = id => ITEMS?.[id]?.[0] || { 995: "Coins", 13204: "Platinum token" }[id] || "Item " + id;
+const itemPrice = id => +id === 995 ? 1 : +id === 13204 ? 1000 : ITEMS?.[id]?.[1] || 0;
+function bankIcon(id, name) {
+  const ic = ITEMS?.[id]?.[2] || (D.prices[name]?.icon) || null;
+  return ic ? `<img class="icon" src="https://oldschool.runescape.wiki/images/${encodeURIComponent(ic.replace(/ /g, "_"))}" alt="" loading="lazy" onerror="this.style.display='none'">` : "";
+}
+function bankRows(includeShared = true) {
+  const b = S.bank; if (!b) return [];
+  const rows = [];
+  for (const [k, arr] of Object.entries(b.sections || {})) for (const [id, qty, name] of arr || []) rows.push({ id, qty, name: name || itemName(id), where: BANK_PARTS[k] || k });
+  if (includeShared) for (const [id, qty, name] of b.shared || []) rows.push({ id, qty, name: name || itemName(id), where: "shared bank" });
+  return rows;
+}
+function computeOwned() {
+  OWN = {};
+  for (const r of bankRows()) { const k = r.name.toLowerCase(); const o = OWN[k] = OWN[k] || { qty: 0, where: new Set() }; o.qty += r.qty; o.where.add(r.where); }
+}
+// "Amulet of glory" also matches "Amulet of glory(4)"; charged and degraded items carry a suffix in brackets.
+function owned(name) {
+  const n = String(name).toLowerCase(); if (OWN[n]) return OWN[n];
+  const k = Object.keys(OWN).find(k => k.startsWith(n + "(") || k.startsWith(n + " ("));
+  return k ? OWN[k] : null;
+}
+const sameName = (a, b) => String(a).toLowerCase().replace(/[\s_\-]+/g, " ").trim() === String(b).toLowerCase().replace(/[\s_\-]+/g, " ").trim();
+async function syncGroupiron(quiet) {
+  const g = S.groupiron; if (!g?.group || !g?.token || !S.rsn) return;
+  const r = await fetch("/api/groupiron", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ group: g.group, token: g.token }) })
+    .then(r => r.json()).catch(() => ({ error: "Couldn't reach the site's server." }));
+  if (r.error) { if (!quiet) toast(r.error, true); return; }
+  await loadItems();
+  g.members = r.members.map(m => m.name); save();
+  const m = r.members.find(x => sameName(x.name, S.rsn));
+  if (!m) { if (!quiet) toast(`${S.rsn} isn't in the groupiron.men group "${g.group}". Its members are ${g.members.join(", ") || "none yet"}.`, true); if (TAB === "bank") refresh(); return; }
+  const named = a => (a || []).map(([id, q]) => [id, q, itemName(id)]);
+  const sections = Object.fromEntries(Object.keys(BANK_PARTS).map(k => [k, named(m[k])]));
+  if (!sections.bank.length && S.bank?.source === "groupiron" && S.bank.sections?.bank?.length) sections.bank = S.bank.sections.bank; // bank not opened since the last sync
+  S.bank = { source: "groupiron", at: m.updated || new Date().toISOString(), sections, shared: named(r.shared) };
+  save(); refresh();
+  if (!quiet) toast(`Bank synced from groupiron.men for ${S.rsn}.`);
+}
+function parseBankMemory(text) {
+  const rows = [];
+  for (const line of String(text).split(/\r?\n/)) {
+    const c = line.split("\t"); if (c.length < 3) continue;
+    const id = parseInt(c[0], 10), qty = parseInt(c[c.length - 1].replace(/,/g, ""), 10);
+    if (id > 0 && qty > 0) rows.push([id, qty, c.slice(1, -1).join(" ").trim()]);
+  }
+  return rows;
+}
+function renderBank() {
+  const b = S.bank, g = S.groupiron || {};
+  const showShared = S.bankShared !== false;
+  const rows = bankRows(showShared), merged = {};
+  for (const r of rows) { const k = r.name.toLowerCase(); const m = merged[k] = merged[k] || { id: r.id, name: r.name, qty: 0, where: new Set() }; m.qty += r.qty; m.where.add(r.where); }
+  const list = Object.values(merged).map(m => Object.assign(m, { value: m.qty * itemPrice(m.id) })).sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
+  const total = list.reduce((t, m) => t + m.value, 0);
+  const src = !b ? "No bank loaded yet for this account." : b.source === "groupiron" ? `From groupiron.men (Group Ironmen Tracker plugin), last seen ${esc(niceDate(b.at))}.` : `Pasted from the Bank Memory plugin on ${esc(niceDate(b.at))}.`;
+  const inGroup = g.members && g.members.some(n => sameName(n, S.rsn));
+  $("#view").innerHTML = `<div class="panel card"><h3>${esc(S.rsn)}'s bank</h3><p>${src}</p>
+      ${b ? `<p><b>${fmt(list.length)}</b> different items worth about <b>${gp(total)}</b> at GE prices${ITEMS ? "" : " (prices still loading)"}.${isIron() ? " Ironmen can't sell on the GE, so treat this as a rough guide." : ""}</p>` : ""}
+      ${b?.shared?.length ? `<label class="gim-switch"><input type="checkbox" id="bank-shared" ${showShared ? "checked" : ""}> Include the group's shared bank</label>` : ""}
+      ${b ? `<div class="small muted">Items you own get a <span class="tag ok">✓ owned</span> mark on the Combat &amp; bosses page.</div>` : ""}</div>
+    <div class="grid2"><div class="panel card"><h3>Sync from groupiron.men</h3>
+      <div class="small muted">For accounts that run the <a href="https://runelite.net/plugin-hub/show/group-ironmen-tracker" target="_blank" rel="noopener">Group Ironmen Tracker</a> plugin. Use the same group name and token you typed into the plugin. A groupiron.men group is just a name and a token, so it works for any account you add to it. The token stays in this browser and is only sent on to groupiron.men.</div>
+      <div class="bank-form"><label class="small">Group name<input id="gi-group" value="${esc(g.group || "")}" autocomplete="off" spellcheck="false"></label>
+      <label class="small">Group token<input id="gi-token" type="password" value="${esc(g.token || "")}" autocomplete="off" placeholder="${g.token ? "saved" : ""}"></label></div>
+      <div class="toolbar"><button class="btn gold" id="gi-sync">${g.group ? "Sync now" : "Save and sync"}</button>${g.group ? ` <button class="btn" id="gi-forget">Forget group</button>` : ""}</div>
+      ${g.members ? `<div class="small ${inGroup ? "muted" : "warn"}">Members of ${esc(g.group)}: ${g.members.map(esc).join(", ") || "none"}.${inGroup ? " This account syncs every time you load it." : ` ${esc(S.rsn)} isn't one of them; add it on groupiron.men if you want it synced.`}</div>` : ""}</div>
+    <div class="panel card"><h3>Paste from Bank Memory</h3>
+      <div class="small muted">Works for any account. In RuneLite, open the <a href="https://runelite.net/plugin-hub/show/bank-memory" target="_blank" rel="noopener">Bank Memory</a> side panel, right-click this account's current bank, choose <b>Copy item data to clipboard</b>, then paste it here.</div>
+      <textarea id="bm-paste" rows="5" placeholder="Item id&#9;Item name&#9;Item quantity"></textarea>
+      <div class="toolbar"><button class="btn gold" id="bm-use">Use this bank</button>${b ? ` <button class="btn" id="bank-clear">Clear bank</button>` : ""}</div></div></div>
+    ${b ? `<div class="panel card"><div class="toolbar"><input id="bank-filter" type="search" placeholder="Filter items…" style="max-width:260px"> <span class="small muted" id="bank-count"></span></div>
+      <table class="kc-table bank-table"><tr><th>Item</th><th class="num">Qty</th><th class="num">GE value</th><th>Where</th></tr>${list.map(m => `<tr class="bank-row" data-n="${esc(m.name.toLowerCase())}"><td>${bankIcon(m.id, m.name)}${wikiLink(m.name)}</td><td class="num">${fmt(m.qty)}</td><td class="num">${m.value ? gp(m.value) : "–"}</td><td class="small muted">${esc([...m.where].join(", "))}</td></tr>`).join("")}</table></div>` : ""}`;
+  const sh = $("#bank-shared"); if (sh) sh.onchange = e => { S.bankShared = e.target.checked; save(); refresh(); };
+  $("#gi-sync").onclick = async () => {
+    const group = $("#gi-group").value.trim(), token = $("#gi-token").value.trim();
+    if (!group || !token) return toast("Enter the group name and token from groupiron.men.", true);
+    S.groupiron = { group, token, members: S.groupiron?.group === group ? S.groupiron.members : null }; save();
+    $("#gi-sync").disabled = true; $("#gi-sync").textContent = "Syncing…";
+    await syncGroupiron(false); if (TAB === "bank") refresh();
+  };
+  const gf = $("#gi-forget"); if (gf) gf.onclick = () => { if (confirm("Forget the groupiron.men group name and token in this browser?")) { S.groupiron = null; save(); refresh(); } };
+  $("#bm-use").onclick = () => {
+    const items = parseBankMemory($("#bm-paste").value);
+    if (!items.length) return toast("That doesn't look like Bank Memory's item data. Copy it again with right-click, Copy item data to clipboard.", true);
+    S.bank = { source: "bankmemory", at: new Date().toISOString(), sections: { bank: items }, shared: [] }; save(); refresh(); toast(`Saved ${items.length} items for ${S.rsn}.`);
+  };
+  const bc = $("#bank-clear"); if (bc) bc.onclick = () => { if (confirm(`Clear the saved bank for ${S.rsn}?`)) { S.bank = null; save(); refresh(); } };
+  const f = $("#bank-filter");
+  if (f) { const cnt = () => { const v = f.value.trim().toLowerCase(); let n = 0; $$(".bank-table tr.bank-row").forEach(tr => { const show = !v || tr.dataset.n.includes(v); tr.hidden = !show; n += show; }); $("#bank-count").textContent = `${fmt(n)} items`; }; f.oninput = cnt; cnt(); }
+}
+
 /* ---- Settings ---- */
 function renderSettings() {
   const m = D.meta, src = S.imported?.sources || {};
@@ -1016,8 +1119,8 @@ function renderSettings() {
     <div class="panel card"><h3>Backup</h3><button class="btn" id="exp">Export progress (JSON)</button> <label class="btn">Import progress<input type="file" id="imp" accept=".json" hidden></label> <button class="btn" id="reset">Clear my quest ticks</button></div></div></div>`;
   $$(".mxp").forEach(i => i.onchange = () => { if (i.value === "") delete S.manualXp[i.dataset.s]; else S.manualXp[i.dataset.s] = +i.value; save(); refresh(); });
   $("#gim2").onchange = e => { S.gim = e.target.checked; save(); refresh(); };
-  $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" })); a.download = `path-to-max-osrs-${(S.rsn || "progress").replace(/\W/g, "_")}-${new Date().toISOString().slice(0, 10)}.json`; a.click(); };
-  $("#imp").onchange = async e => { const f = e.target.files[0]; if (!f) return; S = Object.assign(defaults(), JSON.parse(await f.text())); save(); refresh(); };
+  $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(Object.assign({}, S, { groupiron: null }), null, 1)], { type: "application/json" })); a.download = `path-to-max-osrs-${(S.rsn || "progress").replace(/\W/g, "_")}-${new Date().toISOString().slice(0, 10)}.json`; a.click(); };
+  $("#imp").onchange = async e => { const f = e.target.files[0]; if (!f) return; const keep = S.groupiron; S = Object.assign(defaults(), JSON.parse(await f.text())); S.groupiron = S.groupiron || keep; save(); refresh(); };
   $("#reset").onclick = () => { if (confirm("Clear every quest and step you ticked for this account?")) { S.manualQuests = {}; S.actDone = {}; save(); refresh(); } };
   const job = async url => { const r = await fetch(url, { method: "POST" }).then(r => r.json()).catch(() => ({})); if (r.error) { $("#job").textContent = r.error; return; } poll(); };
   const poll = async () => { const j = await fetch("/api/job").then(r => r.json()); $("#job").textContent = j.running ? "Working… " + (j.log.trim().split("\n").pop() || "") : j.log ? "Finished. Reload the page to use the new data." : ""; if (j.running) setTimeout(poll, 1500); };
@@ -1025,8 +1128,8 @@ function renderSettings() {
 }
 
 /* ---------------- shell ---------------- */
-const PAGES = { home: "Dashboard", route: "Quest route", training: "Training", combat: "Combat & bosses", max: "Max cape", goals: "Goals & diaries", settings: "Data & settings" };
-const WIDE = new Set(["route", "training", "combat", "max", "goals", "settings"]);
+const PAGES = { home: "Dashboard", route: "Quest route", training: "Training", combat: "Combat & bosses", max: "Max cape", goals: "Goals & diaries", bank: "Bank", settings: "Data & settings" };
+const WIDE = new Set(["route", "training", "combat", "max", "goals", "bank", "settings"]);
 let TAB = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : "home";
 function showTab(t, opts = {}) {
   TAB = PAGES[t] ? t : "home";
@@ -1039,7 +1142,7 @@ function showTab(t, opts = {}) {
 }
 const PHONE = () => window.matchMedia("(max-width:820px)").matches;
 function refresh() {
-  computeXP(); computeQuests(); renderSkills(); ROUTE = null;
+  computeXP(); computeQuests(); computeOwned(); renderSkills(); ROUTE = null;
   $$(".tabs button, .bottombar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === TAB));
   const more = $(".bottombar [data-more]"); if (more) more.classList.toggle("active", !["home", "route", "training", "max"].includes(TAB));
   const chip = $("#name-chip"); if (chip) { chip.hidden = !S.rsn; chip.innerHTML = S.rsn ? `${accountBadge()}<span>${esc(S.rsn)}</span><span class="caret">▾</span>` : ""; }
@@ -1053,7 +1156,7 @@ function refresh() {
   document.title = PAGES[TAB] + " · Path to Max OSRS";
   document.body.classList.toggle("no-rsn", !S.rsn);
   if (!S.rsn) { $("#page-title").textContent = "Welcome"; $("#crumbs").textContent = "Start here"; $(".content-grid").classList.add("wide"); return renderWelcome(); }
-  ({ home: renderHome, route: renderRoute, training: renderTraining, combat: renderCombat, max: renderMax, goals: renderGoals, settings: renderSettings })[TAB]();
+  ({ home: renderHome, route: renderRoute, training: renderTraining, combat: renderCombat, max: renderMax, goals: renderGoals, bank: renderBank, settings: renderSettings })[TAB]();
 }
 
 /* ---------------- welcome and dashboard ---------------- */
@@ -1253,6 +1356,7 @@ async function init() {
   $("#footer").innerHTML = `Data from the <a href="https://oldschool.runescape.wiki" target="_blank" rel="noopener">Old School RuneScape Wiki</a> (CC BY-NC-SA 3.0); skill and item icons © Jagex, via the wiki. Stats: Old School hiscores and WikiSync. Prices: OSRS Wiki real-time prices. Wiki data ${esc(niceDate(D.meta.built_at))}. Not affiliated with Jagex.`;
   if (S.imported) $("#import-status").textContent = `Last update ${niceDate(S.imported.at)}`;
   refresh();
+  loadItems().then(() => { if (S.bank && (TAB === "bank" || TAB === "combat")) refresh(); });
   const shared = new URLSearchParams(location.search).get("rsn");
   if (shared) { history.replaceState(null, "", location.pathname + location.hash); if (shared.toLowerCase() !== (S.rsn || "").toLowerCase()) { $("#rsn").value = shared; return importPlayer(true); } }
   // a new visit: remember where the account was, so the Dashboard can show what's new since then
