@@ -485,6 +485,7 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 .theme-osrs .row-head{background:#c9ae78;color:#3a2408}
 .theme-osrs .row{background:#efe2bd;border-bottom:1px solid #c7ad7a} .theme-osrs .row:nth-child(even){background:#e8d9b0} .theme-osrs .row:hover{background:#f7edd2}
 .theme-osrs .row.train-row{background:#d3dde6;border-left-color:#27455c} .theme-osrs .train{color:#27455c}
+.done-group>summary{cursor:pointer;padding:8px 12px;font-weight:700;color:#1f5e12;background:#d3ebc4;border-bottom:1px solid #b9ab90}.done-group:not([open])>summary{border-bottom:0}
 .theme-osrs .row.info-row{background:#e9dfc6;border-left-color:#8d8987;font-size:13px}
 .theme-osrs .infobox{background:#000;border:1px solid #555;color:#fff}
 .theme-osrs .infobox-title{background:var(--osrs-dark);color:var(--osrs-gold);border-bottom:1px solid #555;font-family:Georgia,serif}

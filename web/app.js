@@ -419,7 +419,10 @@ function renderRoute() {
       <table><tr><th>Skill</th><th>Now → needed</th><th class="num">From quests</th><th class="num">You train</th><th>Start with (wiki guide)</th></tr>` +
       trl.map(t => { const h = trainHint({ skill: t.skill, fromXp: t.firstXp });
         return `<tr><td>${sIcon(t.skill)}${t.skill}</td><td>${t.from} → ${t.to}</td><td class="num good">${fmt(t.quest)} xp</td><td class="num">${fmt(t.xp)} xp</td><td><a href="#" class="train-link" data-skill="${t.skill}" data-to="${t.to}" data-from="${t.first}">${esc(h.method)}</a></td></tr>`; }).join("") + `</table></details>`;
-    html += `<div class="panel quest-table"><div class="row row-head"><span>✓</span><span>Step</span><span>Notes (while you're here)</span><span>Levels after</span></div>` + st.map(x => trainRows(x) + rowHtml(x)).join("") + `</div>`;
+    const doneSt = st.filter(x => x.status === "green" && x.kind !== "info"), todoSt = st.filter(x => !(x.status === "green" && x.kind !== "info"));
+    const head = `<div class="row row-head"><span>✓</span><span>Step</span><span>Notes (while you're here)</span><span>Levels after</span></div>`;
+    if (doneSt.length) html += `<details class="panel quest-table done-group" data-p="${p}" ${S.doneOpen?.[p] ? "open" : ""}><summary>✔ Completed in this phase (${doneSt.length}) <span class="small muted">click to show or hide</span></summary>${head}${doneSt.map(x => rowHtml(x)).join("")}</details>`;
+    html += todoSt.length ? `<div class="panel quest-table">${head}${todoSt.map(x => trainRows(x) + rowHtml(x)).join("")}</div>` : `<div class="panel card good">Everything in this phase is done.</div>`;
   }
   $("#view").innerHTML = html;
   bindRoute();
@@ -537,6 +540,7 @@ function bindRoute() {
   $$(".reqdone").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
   $$(".mark-tree").forEach(a => a.onclick = e => { e.preventDefault(); markTree(a.dataset.q); });
   $$(".mark-upto").forEach(a => a.onclick = e => { e.preventDefault(); if (confirm("Tick every quest and step up to and including this one?")) markUpTo(+a.dataset.i); });
+  $$(".done-group").forEach(d => d.ontoggle = () => { S.doneOpen = S.doneOpen || {}; S.doneOpen[d.dataset.p] = d.open; save(); });
   $$(".notes-more").forEach(a => a.onclick = e => { e.preventDefault(); e.stopPropagation(); const n = a.parentElement.classList.toggle("full"); a.textContent = n ? "Show less ▴" : "Show all notes ▾"; });
   $$(".train-link").forEach(a => a.onclick = e => { e.preventDefault(); S.trainSkill = a.dataset.skill; S.trainTo = +a.dataset.to; S.trainFrom = a.dataset.from ? +a.dataset.from : null; save(); showTab("training"); });
   const qs = $("#qsearch");
@@ -969,7 +973,7 @@ function renderHome() {
     if (t.dataset.phase) setTimeout(() => { const b = $(`.phase-toggle[data-p="${t.dataset.phase}"]`); if (b) b.scrollIntoView({ block: "start" }); }, 50);
   });
 }
-function jumpToRow(key) { setTimeout(() => { const r = $$(".row").find(x => x.dataset.key === key); if (r) { r.scrollIntoView({ block: "center" }); r.classList.add("flash"); setTimeout(() => r.classList.remove("flash"), 1600); } }, 60); }
+function jumpToRow(key) { setTimeout(() => { const r = $$(".row").find(x => x.dataset.key === key); if (r) { const dg = r.closest("details"); if (dg) dg.open = true; r.scrollIntoView({ block: "center" }); r.classList.add("flash"); setTimeout(() => r.classList.remove("flash"), 1600); } }, 60); }
 
 /* ---------------- search ---------------- */
 function setupSearch() {
