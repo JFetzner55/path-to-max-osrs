@@ -754,3 +754,7 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 .side-switch .ss-text{flex:1 1 auto;min-width:0}
 .side-switch .ss-text b{white-space:normal;overflow-wrap:anywhere;line-height:1.2}
 .side-switch .ss-arr{flex:none}
+/* match the RS3 site's switch button exactly (Jacob, 18 Dec) */
+.side-switch.to-rs3{gap:8px;padding:8px}.side-switch.to-rs3 img{width:26px;height:26px}.side-switch.to-rs3 .ss-arr{padding-left:4px}
+.side-switch .ss-text{flex:1;min-width:0;overflow:hidden}.side-switch .ss-text small{font:500 11px Inter,sans-serif;color:#9fb0c8;white-space:nowrap;text-transform:none;letter-spacing:0}
+.side-switch .ss-text b{font:700 13px Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
