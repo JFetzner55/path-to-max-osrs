@@ -15,6 +15,7 @@
   <button id="name-chip" class="name-chip" type="button" title="Switch account" hidden></button>
   <button id="search-btn" class="icon-btn" type="button" aria-label="Search" title="Search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
   <div class="search-wrap">
+    <label class="toplabel" for="search">Search this site</label>
     <input id="search" type="search" placeholder="Search quests, skills, goals…" autocomplete="off" spellcheck="false">
     <div id="search-results" class="search-results" hidden></div>
   </div>
@@ -23,9 +24,10 @@
     <div class="rsn-row"><input id="wiki-q" name="search" type="search" placeholder="Search the wiki…" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Search ↗</button></div>
   </form>
   <div class="account">
-    <div class="topfield" id="rsn-wrap"><label class="toplabel" for="rsn">Account <span class="toplabel-hint">· type a name or pick a saved one</span></label><div class="rsn-row"><input id="rsn" value="" placeholder="Old School name" maxlength="12" spellcheck="false" list="acct-list" autocomplete="off" title="Type an Old School RuneScape name and press Enter or Load. Click the arrow for accounts saved in this browser."><button id="btn-load" class="btn" type="button" title="Load this account">Load</button></div><div id="import-status"></div></div>
+    <div class="topfield" id="rsn-wrap"><label class="toplabel" for="rsn">Account</label><div class="rsn-row"><input id="rsn" value="" placeholder="Name, or pick a saved one" maxlength="12" spellcheck="false" list="acct-list" autocomplete="off" title="Type an Old School RuneScape name and press Enter or Load. Click the arrow for accounts saved in this browser."><button id="btn-load" class="btn" type="button" title="Load this account">Load</button></div></div>
     <datalist id="acct-list"></datalist>
-    <button id="btn-import" class="btn gold" title="Re-check the hiscores and WikiSync for the account you're viewing">↻ <span class="hide-sm">Refresh stats</span></button>
+    <div class="topfield" id="refresh-wrap"><label class="toplabel" id="import-status" for="btn-import">Stats</label>
+    <button id="btn-import" class="btn gold" title="Re-check the hiscores and WikiSync for the account you're viewing">↻ <span class="hide-sm">Refresh stats</span></button></div>
   </div>
 </header>
 <div class="layout">

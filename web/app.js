@@ -149,7 +149,7 @@ async function importPlayer(force) {
       activities: hsOk ? Object.fromEntries((r.hiscores?.activities || []).filter(a => a.score > 0).map(a => [a.name, a.score])) : (prev?.activities || {}),
       syncQuests: ws?.quests || null, diaries: ws?.achievement_diaries || null, syncAt: ws?.timestamp || null,
       ca: ws?.combat_achievements ?? null, caIds: ws?.ca_ids || null, clog: ws?.collectionLogItemCount ?? null, sources: r.sources };
-    save(); st.textContent = `Last imported ${niceDate(r.fetched_at)}`; busy(false);
+    save(); st.textContent = `Updated ${niceDate(r.fetched_at)}`; busy(false);
     if (hsOk) { const tot = SKILLS().reduce((a, k) => a + (xp[k] || 0), 0), now = Date.now(), sn = (S.snapshots || []).filter(p => p.xp <= tot);
       if (sn.length && now - sn[sn.length - 1].t < 36e5) sn.pop(); sn.push({ t: now, xp: tot });
       const day = 864e5, seen = new Set(); S.snapshots = sn.filter(p => { if (now - p.t < 14 * day) return true; const d = Math.floor(p.t / day); if (seen.has(d)) return false; seen.add(d); return now - p.t < 366 * day; }); }
@@ -389,8 +389,7 @@ function renderSkills() {
   if (I.ca != null) extra.push(["Combat achievements", I.ca]);
   if (acts["Collections Logged"] || I.clog) extra.push(["Collection log", acts["Collections Logged"] || I.clog]);
   if (acts["Clue Scrolls (all)"]) extra.push(["Clue scrolls", acts["Clue Scrolls (all)"]]);
-  $(".infobox-extra").innerHTML = (extra.length || kc.length) ? `<table class="small kc-table">${extra.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmt(v)}</td></tr>`).join("")}
-    ${kc.length ? `<tr><td colspan="2" class="muted">Most kills</td></tr>` + kc.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmt(v)}</td></tr>`).join("") : ""}</table>` : "";
+  $(".infobox-extra").innerHTML = extra.length ? `<table class="small kc-table">${extra.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmt(v)}</td></tr>`).join("")}</table>` : "";
   $$(".skill[data-skill]", el).forEach(d => {
     d.onmousemove = e => { const s = d.dataset.skill, x = XP[s], l = realLevel(s);
       tip(e, `<b>${s}</b> ${l}<br>XP ${fmt(x)}<br>To ${Math.min(99, l + 1)}: ${fmt(Math.max(0, xpFor(s, Math.min(99, l + 1)) - x))}<br>To 99: ${fmt(Math.max(0, xpFor(s, 99) - x))}`); };
@@ -779,12 +778,12 @@ function renderMax() {
     <div class="grid2"><div class="panel card"><h3>Totals</h3><p>XP left to 99 in every skill: <b>${fmt(tot)}</b><br>Skills at 99: <b>${rows.filter(r => !r.need).length} / ${rows.length}</b><br>Total level: <b>${totalLevel()} / ${99 * rows.length}</b></p>
       <div class="small muted">The max cape needs 99 in all ${rows.length} skills, Sailing included. For methods, open a skill: the Training page follows that skill's wiki guide.</div></div>
       <div class="panel card"><h3>Work on next</h3><div class="small muted">Skills your next route steps need come first, then your lowest.</div>${suggest.map(r => `<div>${sIcon(r.s)}<a href="#" class="go-train" data-s="${r.s}">${r.s}</a> ${realLevel(r.s)} ${soon.has(r.s) ? `<span class="tag prio">needed on the route</span>` : ""}</div>`).join("")}</div></div>
-    <div class="grid2">${questCapeCard()}
-      ${diaryCapeCard()}</div>
-    ${diaryBars()}
-    <div class="panel card"><table class="max-table"><tr><th>Skill</th><th class="num">Level</th><th class="num">XP</th><th class="num">XP to 99</th><th>Progress</th><th></th></tr>
+    ${mfold("capes", "Quest and diary capes", `${qd} / ${qs.length} quests · ${dd} / ${areas.length} elite diaries`, `<div class="grid2 cards">${questCapeCard()}
+      ${diaryCapeCard()}</div>`)}
+    ${mfold("dbars", "Diary progress", diarySum(), diaryBars())}
+    ${mfold("skilltable", "Every skill", `${rows.filter(r => !r.need).length} / ${rows.length} at 99`, `<div class="panel card"><table class="max-table"><tr><th>Skill</th><th class="num">Level</th><th class="num">XP</th><th class="num">XP to 99</th><th>Progress</th><th></th></tr>
     ${rows.map(r => `<tr><td>${sIcon(r.s)}<a href="#" class="go-train" data-s="${r.s}">${r.s}</a></td><td class="num">${realLevel(r.s)}</td><td class="num">${fmt(r.x)}</td><td class="num">${fmt(r.need)}</td>
-      <td style="min-width:140px"><div class="xpbar"><div style="width:${r.pct.toFixed(1)}%"></div><span>${r.pct.toFixed(1)}%</span></div></td><td class="small">${r.need ? `<a href="#" class="go-train" data-s="${r.s}">Training guide →</a>` : "✔ 99"}</td></tr>`).join("")}</table></div>`;
+      <td style="min-width:140px"><div class="xpbar"><div style="width:${r.pct.toFixed(1)}%"></div><span>${r.pct.toFixed(1)}%</span></div></td><td class="small">${r.need ? `<a href="#" class="go-train" data-s="${r.s}">Training guide →</a>` : "✔ 99"}</td></tr>`).join("")}</table></div>`)}`;
   $$(".go-train").forEach(a => a.onclick = e => { e.preventDefault(); S.trainSkill = a.dataset.s; S.trainFrom = null; S.trainTo = 99; save(); showTab("training"); });
 }
 
@@ -803,21 +802,25 @@ function renderCombat() {
   const clues = Object.entries(acts).filter(([k]) => /^Clue/.test(k));
   $("#view").innerHTML = `<div class="toolbar"><label>Main combat style <select id="main-style">${Object.keys(STYLE_SKILLS).map(k => `<option ${k === style ? "selected" : ""}>${k}</option>`).join("")}</select></label><span>${STYLE_SKILLS[style].join(" & ")} level used: <b>${lvl}</b></span></div>
     <div class="panel card">${COMBAT_SKILLS.map(s => `<span class="chip ok">${sIcon(s)}${realLevel(s)} ${s}</span>`).join(" ")}</div>
-    <div class="grid2"><div class="panel card"><h3>Your gear tier now (level ${cur?.level ?? "–"})</h3>${list(cur)}</div>
-      <div class="panel card"><h3>Next upgrade ${nxt ? `at level ${nxt.level}` : ""}</h3>${nxt ? list(nxt) : "<p>You're at the top of this ladder.</p>"}</div></div>
-    ${caPanel()}
-    <h3 style="margin:14px 0 6px">Gear ladder for ${style}</h3>
+    ${nxt ? `<div class="grid2 cards"><div class="panel card"><h3>Your gear tier now (level ${cur?.level ?? "–"})</h3>${list(cur)}</div>
+      <div class="panel card"><h3>Next upgrade at level ${nxt.level}</h3>${list(nxt)}</div></div>`
+      : `<div class="panel card"><h3>Your gear tier now (level ${cur?.level ?? "–"}) <span class="small muted">· the top of this ladder</span></h3><div class="gear-cols">${list(cur)}</div></div>`}
+    ${(() => { const c = caStats(); return mfold("ca", "Combat Achievements", c ? `${fmt(c.pts)} points · ${c.cur || "no tier"}` : "needs WikiSync", caPanel()); })()}
+    ${mfold("ladder", `Gear ladder for ${style}`, `${tiers.length} tiers · you're at ${cur?.level ?? "–"}`, `<div class="section-title">Gear ladder for ${style}</div>
     <div class="small muted">A common upgrade path by ${STYLE_SKILLS[style].join(" & ")} level. This is this site's list, not a wiki guide; every item links to its wiki page for exact requirements (many also need Defence, quests or a boss drop). Prices are the OSRS Wiki's live GE prices${isIron() ? ", for reference only on an ironman" : ""}.</div>
     <div class="panel card"><table class="ladder"><tr><th>Level</th><th>Weapon</th><th>Armour and extras</th><th class="num">Tradeable pieces</th></tr>${tiers.map(t => {
       const cost = [...t.weapons, ...t.armour].reduce((x, i) => x + (price(i) || 0), 0), here = t === cur;
       return `<tr class="${here ? "you-here" : t.level <= lvl ? "past" : ""}"><td><b>${t.level}</b>${here ? ` <span class="tag ok">you</span>` : t === nxt ? ` <span class="tag prio">next</span>` : ""}</td><td>${t.weapons.map(i => itemIcon(i) + wikiLink(i) + ownedTag(i)).join("<br>")}</td><td class="small">${t.armour.map(i => wikiLink(i) + ownedTag(i, true)).join(", ")}</td><td class="num">${cost ? gp(cost) : "–"}</td></tr>`;
-    }).join("")}</table></div>
-    <h3 style="margin:14px 0 6px">Your boss kills (OSRS hiscores)</h3>
+    }).join("")}</table></div>`)}
+    ${(() => {
+      const tiles = [...clues.map(([k, v]) => [fmt(v), k.replace(/^Clue Scrolls \((.*)\)$/, "$1 clues").replace("all clues", "clues (all)")]),
+        ...(S.imported?.ca != null ? [[fmt(S.imported.ca), "combat achievements"]] : []), ...(acts["Collections Logged"] ? [[fmt(acts["Collections Logged"]), "collection log slots"]] : [])];
+      const bossTable = list => `<table class="kc-table"><tr><th>Boss</th><th class="num">Kills</th></tr>${list.map(([k, v]) => `<tr><td>${wikiLink(k.replace(/^Barrows Chests$/, "Barrows"), k)}${D.goals.kc_proves_quest[k] ? ` <span class="small muted">→ ${esc(D.goals.kc_proves_quest[k])}</span>` : ""}</td><td class="num">${fmt(v)}</td></tr>`).join("")}</table>`;
+      const half = Math.ceil(bosses.length / 2);
+      return mfold("kills", "Boss kills and clues", `${bosses.length} bosses ranked · ${fmt(acts["Clue Scrolls (all)"] || 0)} clues`, `<div class="section-title">Your boss kills and clues (OSRS hiscores)</div>
     <div class="small muted">Kill counts only show on the hiscores once you have enough kills to be ranked. Some of them prove quests are done (for example Vorkath means Dragon Slayer II).</div>
-    <div class="grid2"><div class="panel card">${bosses.length ? `<table class="kc-table"><tr><th>Boss</th><th class="num">Kills</th></tr>${bosses.map(([k, v]) => `<tr><td>${wikiLink(k.replace(/^Barrows Chests$/, "Barrows"), k)}${D.goals.kc_proves_quest[k] ? ` <span class="small muted">→ ${esc(D.goals.kc_proves_quest[k])}</span>` : ""}</td><td class="num">${fmt(v)}</td></tr>`).join("")}</table>` : "<p class='small'>No ranked boss kills yet.</p>"}</div>
-      <div class="panel card"><h3>Clues and more</h3><table class="kc-table">${clues.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmt(v)}</td></tr>`).join("")}
-        ${S.imported?.ca != null ? `<tr><td>Combat achievements done (WikiSync)</td><td class="num">${fmt(S.imported.ca)}</td></tr>` : ""}
-        ${acts["Collections Logged"] ? `<tr><td>Collection log slots</td><td class="num">${fmt(acts["Collections Logged"])}</td></tr>` : ""}</table></div></div>`;
+    ${tiles.length ? `<div class="sstats tiles-row" style="--n:${Math.min(tiles.length, 8)}">${tiles.map(([v, l]) => `<div class="sstat"><b>${v}</b><span>${esc(l)}</span></div>`).join("")}</div>` : ""}
+    <div class="panel card">${bosses.length ? `<div class="kc-cols">${bossTable(bosses.slice(0, half))}${bosses.length > 1 ? bossTable(bosses.slice(half)) : ""}</div>` : "<p class='small'>No ranked boss kills yet.</p>"}</div>`); })()}`;
 }
 
 /* ---- Goals & diaries ---- */
@@ -940,6 +943,9 @@ function caStats() {
   return { pts, cur, nxt, max: C.thresholds.Grandmaster, need: nxt ? C.thresholds[nxt] : null, per: tiers.map(t => { const ts = all.filter(x => x.tier === t); return [t, ts.filter(x => done.has(x.id)).length, ts.length]; }) };
 }
 // Dashboard: the account at a glance, as charts
+function diarySum() { let all = 0, done = 0; for (const a of DIARY_AREAS) for (const t of TIERS) { const n = (D.diaries?.[a]?.tiers[t]?.tasks || []).length; all += n; for (let k = 0; k < n; k++) if (diaryTaskDone(a, t, k)) done++; }
+  return `${done} / ${all} tasks · ${all ? Math.round(100 * done / all) : 0}%`; }
+function diaryTiersLeft() { return DIARY_AREAS.reduce((x, a) => x + TIERS.filter(t => !diaryDone(a, t)).length, 0); }
 function glancePanel() {
   if (!S.imported) return "";
   const e = questEligibility(), nq = QUEST_LIST().length;
@@ -960,14 +966,16 @@ function glancePanel() {
     [ca ? ca.pts / ca.max : -1, `<div class="panel card g-card" data-go="combat"><h3 title="Combat Achievements">Combat Ach.</h3>${ca ? `${ring(ca.pts / ca.max, "points", `${fmt(ca.pts)} points · tier: ${ca.cur || "none"}${ca.nxt ? ` · ${fmt(ca.need - ca.pts)} to ${ca.nxt}` : ""}`)}
       ${ca.per.map(([t, d, n]) => `<div class="tier-line"><span class="tl-name">${t === "Grandmaster" ? "GM" : t}</span><div class="sbar">${d ? `<div class="sb-done" style="flex:${d}"></div>` : ""}${n - d ? `<div style="flex:${n - d}"></div>` : ""}</div><span class="tl-n">${d}/${n}</span></div>`).join("")}` : `<div class="small muted">Needs the WikiSync plugin in RuneLite.</div>`}</div>`],
   ].sort((a, b) => b[0] - a[0]).map(c => c[1]);
-  return `<div class="section-title">Your account at a glance <span class="small muted">(closest to done on the left)</span></div><div class="glance">
+  const gSum = `Quests ${Math.round(100 * e.done.length / nq)}% · Diaries ${dAll ? Math.round(100 * dDone / dAll) : 0}% · Max ${Math.round(maxPct())}%`;
+  const lvAvg = (SKILLS().reduce((a, k) => a + realLevel(k), 0) / SKILLS().length).toFixed(1);
+  return mfold("glance", "Account at a glance", gSum, `<div class="section-title">Your account at a glance <span class="small muted">(closest to done on the left)</span></div><div class="glance">
     ${cards.join("")}
     <div class="panel card g-card" data-go="max"><h3>Max cape</h3>${ring(maxPct() / 100, "to max", `${fmt(SKILLS().reduce((a, k) => a + Math.max(0, xpFor(k, 99) - (XP[k] || 0)), 0))} xp to go`)}
       ${tline("At 99", SKILLS().filter(k => realLevel(k) >= 99).length, SKILLS().length)}${tline("Total lvl", totalLevel(), 99 * SKILLS().length)}</div>
-  </div><div class="glance-row2">
+  </div>`) + mfold("skills", "Skills and XP", `Average level ${lvAvg} · ${SKILLS().filter(k => realLevel(k) >= 99).length} / ${SKILLS().length} at 99`, `<div class="section-title">Skills and XP</div><div class="glance-row2">
     <div class="panel card g-card" data-go="max"><h3>Every skill toward 99 <span class="small muted">(closest first, left to right)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div>${skillStats()}</div>
     ${xpCard()}
-  </div>`;
+  </div>`);
 }
 /* ---- XP gained chart: Wise Old Man history (read only) plus the points this browser saved ---- */
 const WOM = {};
@@ -1014,7 +1022,8 @@ function xpCard() {
       ${series.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.g).toFixed(1)}" r="2.6" class="xp-dot"><title>${new Date(p.t).toLocaleDateString()} · +${fmt(p.g)} xp</title></circle>`).join("")}
       <text x="${L}" y="${H - 4}" class="xp-lbl">${new Date(from).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</text><text x="${W - R}" y="${H - 4}" text-anchor="end" class="xp-lbl">today</text><text x="${W - R}" y="${y(maxG) - 2}" text-anchor="end" class="xp-lbl">+${fmt(maxG)}</text></svg>`
       : `<div class="small muted" style="padding:30px 0;text-align:center">Not enough history yet. Each refresh adds a point.</div>`}
-    <div class="small muted">${src}</div></div>`;
+    <div class="small muted">${src}</div>
+    <div class="sstats two"><div class="sstat"><b>${fmt(Math.round(gained / days))}</b><span>xp a day</span></div><div class="sstat"><b>${fmt(total)}</b><span>total xp</span></div></div></div>`;
 }
 function bindXpCard() { $$("#xp-card [data-days]").forEach(b => b.onclick = e => { e.stopPropagation(); S.xpDays = +b.dataset.days; save(); const c = $("#xp-card"); c.outerHTML = xpCard(); bindXpCard(); }); }
 function caPanel() {
@@ -1040,21 +1049,22 @@ function caPanel() {
 function renderGoals() {
   const gs = allGoals().sort((a, b) => a.phase - b.phase);
   const synced = !!S.imported?.diaries;
-  $("#view").innerHTML = `<div class="panel card"><h3>Achievement diaries</h3><div class="small muted">${synced ? `From WikiSync (${esc(niceDate(S.imported.syncAt))}). Ticking a box overrides it.` : "No WikiSync data for this account, so tick the tiers you've finished."}</div>
-      <table><tr><th>Area</th>${TIERS.map(t => `<th>${t}</th>`).join("")}</tr>${DIARY_AREAS.map(a => `<tr><td>${wikiLink(a + " Diary", a)}</td>${TIERS.map(t => `<td><label><input type="checkbox" class="diary" data-k="diary:${a}:${t}" ${diaryDone(a, t) ? "checked" : ""}></label>${S.imported?.diaries?.[a]?.[t] && !S.imported.diaries[a][t].complete ? ` <span class="small muted">${S.imported.diaries[a][t].tasks.filter(Boolean).length}/${S.imported.diaries[a][t].tasks.length}</span>` : ""}</td>`).join("")}</tr>`).join("")}</table></div>
-    ${diaryBars()}
-    ${diaryChecklist()}
-    ${diaryNextPanel()}
-    <div class="grid2"><div class="panel card"><h3>Goals</h3><div class="small muted">Goals are placed on the quest route right after the last quest they need. Untick to hide one, or move it to another phase.</div>
+  $("#view").innerHTML = `${mfold("dtable", "Achievement diaries", `${48 - diaryTiersLeft()} / 48 tiers done`, `<div class="panel card"><h3>Achievement diaries</h3><div class="small muted">${synced ? `From WikiSync (${esc(niceDate(S.imported.syncAt))}). Ticking a box overrides it.` : "No WikiSync data for this account, so tick the tiers you've finished."}</div>
+      <table><tr><th>Area</th>${TIERS.map(t => `<th>${t}</th>`).join("")}</tr>${DIARY_AREAS.map(a => `<tr><td>${wikiLink(a + " Diary", a)}</td>${TIERS.map(t => `<td><label><input type="checkbox" class="diary" data-k="diary:${a}:${t}" ${diaryDone(a, t) ? "checked" : ""}></label>${S.imported?.diaries?.[a]?.[t] && !S.imported.diaries[a][t].complete ? ` <span class="small muted">${S.imported.diaries[a][t].tasks.filter(Boolean).length}/${S.imported.diaries[a][t].tasks.length}</span>` : ""}</td>`).join("")}</tr>`).join("")}</table></div>`)}
+    ${mfold("dbars", "Diary progress", diarySum(), diaryBars())}
+    ${mfold("dcheck", "Diary task checklist", `${diaryTiersLeft()} tiers left`, diaryChecklist())}
+    ${mfold("dnext", "Next diary tasks", `${diaryTiersLeft()} tiers left`, diaryNextPanel())}
+    <div class="panel card"><h3>Goals</h3><div class="small muted">Goals are placed on the quest route right after the last quest they need. Untick to hide one, or move it to another phase.</div>
       ${(() => { const row = g => `<tr><td><input type="checkbox" class="genable" data-g="${g.id}" ${!S.goalsDisabled[g.id] ? "checked" : ""}></td>
       <td>${g.wiki ? `<a href="${g.wiki}" target="_blank" rel="noopener">${esc(g.title)}</a>` : esc(g.title)} ${g.custom ? `<span class="tag">custom</span>` : ""}${goalMet(g) ? ` <span class="good">✔</span>` : ""}</td>
       <td><select class="gphase" data-g="${g.id}">${[1, 2, 3, 4].map(p => `<option value="${p}" ${g.phase === p ? "selected" : ""}>${esc(PHASES[p])}</option>`).join("")}</select></td>
       <td>${g.custom ? `<button class="btn small gdel" data-g="${g.id}">✕</button>` : ""}</td></tr>`;
         const open = gs.filter(g => !goalMet(g)), done = gs.filter(g => goalMet(g));
-        return `<table>${open.map(row).join("")}</table>${done.length ? `<details class="goal-done"><summary>✔ Completed goals (${done.length})</summary><table>${done.map(row).join("")}</table></details>` : ""}`; })()}</div>
-    <div><div class="panel card"><h3>Add a goal from a wiki page</h3><div class="small muted">Any OSRS Wiki page. A quest becomes a quest goal; anything else becomes a step you tick yourself.</div>
-      <div class="toolbar" style="margin-top:6px"><input id="cg-page" placeholder="e.g. Elite void"><label class="small">Phase <select id="cg-phase">${[1, 2, 3, 4].map(p => `<option value="${p}">${esc(PHASES[p])}</option>`).join("")}</select></label><button class="btn gold" id="cg-add">Add</button><span id="cg-msg" class="small"></span></div>
-      <h3 style="margin-top:10px">Add a custom checkpoint</h3><div class="toolbar"><input id="cc-title" placeholder="Title"><input id="cc-skills" placeholder="Skills e.g. Slayer 85, Agility 70" style="width:220px"><label class="small">Phase <select id="cc-phase">${[1, 2, 3, 4].map(p => `<option value="${p}">${esc(PHASES[p])}</option>`).join("")}</select></label><button class="btn" id="cc-add">Add</button></div></div></div></div>`;
+        const cols = list => { const h = Math.ceil(list.length / 2); return `<div class="goal-cols"><table>${list.slice(0, h).map(row).join("")}</table>${list.length > 1 ? `<table>${list.slice(h).map(row).join("")}</table>` : ""}</div>`; };
+        return `${cols(open)}${done.length ? `<details class="goal-done"><summary>✔ Completed goals (${done.length})</summary>${cols(done)}</details>` : ""}`; })()}</div>
+    <div class="grid2 cards"><div class="panel card"><h3>Add a goal from a wiki page</h3><div class="small muted">Any OSRS Wiki page. A quest becomes a quest goal; anything else becomes a step you tick yourself.</div>
+      <div class="toolbar" style="margin-top:6px"><input id="cg-page" placeholder="e.g. Elite void"><label class="small">Phase <select id="cg-phase">${[1, 2, 3, 4].map(p => `<option value="${p}">${esc(PHASES[p])}</option>`).join("")}</select></label><button class="btn gold" id="cg-add">Add</button><span id="cg-msg" class="small"></span></div></div>
+      <div class="panel card"><h3>Add a custom checkpoint</h3><div class="small muted">A step of your own, with the levels it needs. It goes on the route in the phase you pick.</div><div class="toolbar" style="margin-top:6px"><input id="cc-title" placeholder="Title"><input id="cc-skills" placeholder="Skills e.g. Slayer 85, Agility 70" style="width:220px"><label class="small">Phase <select id="cc-phase">${[1, 2, 3, 4].map(p => `<option value="${p}">${esc(PHASES[p])}</option>`).join("")}</select></label><button class="btn" id="cc-add">Add</button></div></div></div>`;
   $$(".dtask").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
   $$(".diary-area").forEach(d => d.ontoggle = () => { S.diaryOpen = S.diaryOpen || {}; S.diaryOpen[d.dataset.a] = d.open; save(); });
   $$(".diary").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
@@ -1205,16 +1215,20 @@ function renderBank() {
 /* ---- Settings ---- */
 function renderSettings() {
   const m = D.meta, src = S.imported?.sources || {};
-  $("#view").innerHTML = `<div class="grid2"><div class="panel card"><h3>Your stats (your entries win)</h3><div class="small muted">Leave blank to use the hiscores. Enter a level (1-99) or exact XP. Blue-bordered skills weren't ranked on the hiscores.</div>
-      <table>${SKILLS().map(s => `<tr><td>${sIcon(s)}${s}</td><td class="num">${S.imported?.xp?.[s] != null ? fmt(S.imported.xp[s]) + " xp" : `<span class="warn">not ranked</span>`}</td><td><input class="mxp" data-s="${s}" value="${S.manualXp[s] ?? ""}" placeholder="level or xp" style="width:110px"></td></tr>`).join("")}</table></div>
-    <div><div class="panel card"><h3>Account type</h3><p>${accountBadge(true)}<b>${ACCOUNT_TYPES[accountType()][0]}</b> ${S.gim ? "(group ironman, set by you)" : "(from the OSRS hiscores)"}</p>
+  const sk = SKILLS(), per = Math.ceil(sk.length / 3);
+  const statTable = list => `<table class="stat-t">${list.map(s => `<tr><td>${sIcon(s)}${s}</td><td class="num">${S.imported?.xp?.[s] != null ? fmt(S.imported.xp[s]) + " xp" : `<span class="warn">not ranked</span>`}</td><td><input class="mxp" data-s="${s}" value="${S.manualXp[s] ?? ""}" placeholder="level or xp"></td></tr>`).join("")}</table>`;
+  $("#view").innerHTML = `<div class="grid2 cards">
+    <div class="panel card"><h3>Account type</h3><p>${accountBadge(true)}<b>${ACCOUNT_TYPES[accountType()][0]}</b> ${S.gim ? "(group ironman, set by you)" : "(from the OSRS hiscores)"}</p>
       <label class="gim-switch"><input type="checkbox" id="gim2" ${S.gim ? "checked" : ""}> This is a group ironman</label>
       <div class="small muted">Group ironmen show up as standard accounts on the hiscores, so tick this for one. It switches the quest route to the Ironman guide.</div></div>
     <div class="panel card"><h3>Where your data comes from</h3><p class="small">OSRS hiscores: <b>${esc(src.hiscores || "–")}</b><br>WikiSync (RuneLite plugin): <b>${esc(src.wikisync === "ok" ? "yes, " + niceDate(S.imported.syncAt) : src.wikisync || "–")}</b></p>
       <div class="small muted">With the <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync</a> plugin turned on in RuneLite, your quests and achievement diaries fill in by themselves after you log in. Without it, tick quests on the Quest route page.</div></div>
     <div class="panel card"><h3>Data</h3><p>Wiki data built: <b>${esc(niceDate(m.built_at))}</b><br>GE prices: <b>${esc(niceDate(m.prices_at))}</b><br>Your stats updated: <b>${esc(S.imported?.at ? niceDate(S.imported.at) : "never")}</b></p>
-      <button class="btn" id="re-prices">Refresh GE prices</button>${IS_LOCAL ? ` <button class="btn" id="re-wiki">Re-pull everything from the wiki</button>` : ""} <span id="job" class="small muted"></span></div>
-    <div class="panel card"><h3>Backup</h3><button class="btn" id="exp">Export progress (JSON)</button> <label class="btn">Import progress<input type="file" id="imp" accept=".json" hidden></label> <button class="btn" id="reset">Clear my quest ticks</button></div></div></div>`;
+      <div class="btn-row"><button class="btn" id="re-prices">Refresh GE prices</button>${IS_LOCAL ? ` <button class="btn" id="re-wiki">Re-pull everything from the wiki</button>` : ""} <span id="job" class="small muted"></span></div></div>
+    <div class="panel card"><h3>Backup</h3><div class="small muted">Your ticks and settings live only in this browser. Export them to keep a copy or move them to another device.</div>
+      <div class="btn-row"><button class="btn" id="exp">Export progress (JSON)</button> <label class="btn">Import progress<input type="file" id="imp" accept=".json" hidden></label> <button class="btn" id="reset">Clear my quest ticks</button></div></div></div>
+    <div class="panel card"><h3>Your stats (your entries win)</h3><div class="small muted">Leave blank to use the hiscores. Enter a level (1-99) or exact XP. Blue-bordered skills weren't ranked on the hiscores.</div>
+      <div class="stat-grid">${[0, 1, 2].map(i => statTable(sk.slice(i * per, (i + 1) * per))).join("")}</div></div>`;
   $$(".mxp").forEach(i => i.onchange = () => { if (i.value === "") delete S.manualXp[i.dataset.s]; else S.manualXp[i.dataset.s] = +i.value; save(); refresh(); });
   $("#gim2").onchange = e => { S.gim = e.target.checked; save(); refresh(); };
   $("#exp").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(Object.assign({}, S, { groupiron: null }), null, 1)], { type: "application/json" })); a.download = `path-to-max-osrs-${(S.rsn || "progress").replace(/\W/g, "_")}-${new Date().toISOString().slice(0, 10)}.json`; a.click(); };
@@ -1227,7 +1241,7 @@ function renderSettings() {
 
 /* ---------------- shell ---------------- */
 const PAGES = { home: "Dashboard", route: "Quest route", training: "Training", combat: "Combat & bosses", max: "Max cape", goals: "Goals & diaries", bank: "Bank", settings: "Data & settings" };
-const WIDE = new Set(["route", "training", "combat", "max", "goals", "bank", "settings"]);
+const WIDE = new Set(["home", "route", "training", "combat", "max", "goals", "bank", "settings"]);
 let TAB = PAGES[location.hash.slice(1)] ? location.hash.slice(1) : "home";
 function showTab(t, opts = {}) {
   TAB = PAGES[t] ? t : "home";
@@ -1253,7 +1267,24 @@ function tabLinks(root) {
 }
 document.addEventListener("click", e => { const a = e.target.closest("[data-tab-link]"); if (!a) return; e.preventDefault(); showTab(a.dataset.tabLink); });
 
+// The account card lives beside the page; the Dashboard borrows it for its top row.
+const IB = document.querySelector(".infobox");
+function parkInfobox() { const g = document.querySelector(".content-grid"); if (IB && IB.parentElement !== g) g.appendChild(IB); }
+/* Phone folding: secondary panels start closed on phones behind a one-line summary; desktop always shows them open. */
+const FOLD = JSON.parse(sessionStorage.getItem("mfold") || "{}");
+const isPhone = () => window.matchMedia("(max-width:820px)").matches;
+function mfold(key, title, summary, inner) {
+  return `<details class="mfold" data-k="${key}"><summary class="mf-sum"><b>${title}</b><span class="mf-s">${summary}</span></summary>${inner}</details>`;
+}
+function applyFolds(root = document) {
+  $$("details.mfold", root).forEach(d => {
+    d.open = !isPhone() || !!FOLD[d.dataset.k];
+    if (!d.dataset.bound) { d.dataset.bound = 1; d.addEventListener("toggle", () => { if (!isPhone()) return; FOLD[d.dataset.k] = d.open; sessionStorage.setItem("mfold", JSON.stringify(FOLD)); }); }
+  });
+}
+window.addEventListener("resize", (() => { let ph = null; return () => { const p = isPhone(); if (p !== ph) { ph = p; applyFolds(); } }; })());
 function refresh() {
+  parkInfobox();
   computeXP(); computeQuests(); computeOwned(); renderSkills(); ROUTE = null;
   $$(".tabs button, .bottombar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === TAB));
   const more = $(".bottombar [data-more]"); if (more) more.classList.toggle("active", !["home", "route", "training", "max"].includes(TAB));
@@ -1269,6 +1300,7 @@ function refresh() {
   if (!S.rsn) { $("#page-title").textContent = "Welcome"; $("#crumbs").textContent = "Start here"; $(".content-grid").classList.add("wide"); return renderWelcome(); }
   ({ home: renderHome, route: renderRoute, training: renderTraining, combat: renderCombat, max: renderMax, goals: renderGoals, bank: renderBank, settings: renderSettings })[TAB]();
   if (TAB !== "route") tabLinks($("#view"));
+  applyFolds($("#view"));
   const ms = $("#main-style"); if (ms) ms.onchange = e => { S.mainStyle = e.target.value; save(); refresh(); };
 }
 
@@ -1362,6 +1394,7 @@ function shareUrl() { return location.origin + location.pathname + "?rsn=" + enc
 function copyShare() { const u = shareUrl(); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => toast("Link copied. Anyone who opens it sees " + S.rsn + "'s page."), () => prompt("Copy this link:", u)); }
 
 function renderHome() {
+  parkInfobox();
   const R = ROUTE = buildRoute();
   const open = R.steps.filter(s => s.status !== "green" && s.kind !== "info");
   const next = open[0], nextTrain = R.steps.find(s => s.status !== "green" && s.train.length);
@@ -1387,12 +1420,14 @@ function renderHome() {
   const tickList = ticks.slice(0, 10).map(x => `<div class="nl tick"><input type="checkbox" class="reqdone" data-k="${x.k}"><span><b>${esc(x.g.title)}</b> · ${esc(x.r.text || "")}</span>${x.r.wiki ? `<a class="qlink" href="${x.r.wiki}" target="_blank" rel="noopener">Wiki ↗</a>` : ""}</div>`).join("");
   const syncNote = hasSync() ? "" : `<div class="panel card small">📜 <b>Quests aren't on the OSRS hiscores.</b> Tick yours on the <a href="#route">Quest route</a> ("✔ Done everything up to here" is quickest), or turn on the <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync</a> plugin in RuneLite and press Refresh stats.</div>`;
   const strip = `<div class="acct-strip">${accountBadge()}<b>${esc(S.rsn)}</b><span>Total ${totalLevel()}</span><span>Combat ${combatLevel()}</span><span>QP ${qpNow()}</span></div>`;
-  $("#view").innerHTML = `${strip}<div class="hero">${hero}</div>${syncNote}${gainsCard()}${nextStepsCard(R)}${glancePanel()}
-    <div class="tiles">${tiles}
+  const phaseSum = Object.keys(byPhase).sort().map(p => { const st = byPhase[p]; return `P${p} ${st.filter(s => s.status === "green").length}/${st.length}`; }).join(" · ");
+  $("#view").innerHTML = `${strip}<div class="home-top"><div class="home-main"><div class="hero">${hero}</div>${syncNote}${gainsCard()}${nextStepsCard(R)}</div><div class="home-side">${mfold("stats", "Levels and stats", `Total ${totalLevel()} · Combat ${combatLevel()} · QP ${qpNow()}`, "")}</div></div>${glancePanel()}
+    ${mfold("phases", "Your route by phase", phaseSum, `<div class="section-title">Your route by phase</div><div class="tiles">${tiles}
       <div class="tile" data-go="max"><h3>Max cape</h3><div class="big">${maxed} / ${SKILLS().length}</div><div class="small muted">skills at 99 · ${fmt(to99)} xp to go</div><div class="xpbar"><div style="width:${maxPct().toFixed(1)}%"></div><span>${maxPct().toFixed(1)}%</span></div></div>
-      <div class="tile" data-go="training"><h3>Next training gap</h3><div class="small muted">${nextTrain ? `<b class="train">${sIcon(nextTrain.train[0].skill)}${nextTrain.train[0].skill} ${realLevel(nextTrain.train[0].skill)} → ${nextTrain.train[0].to}</b><br>${esc(trainHint(nextTrain.train[0]).method)}` : "Nothing to train right now"}</div></div></div>
-    <div class="grid2"><div><div class="section-title">Coming up</div><div class="panel next-list">${upcoming || `<div class="nl muted">Nothing left.</div>`}</div></div>
-      <div><div class="section-title">✋ Tick these off yourself <span class="small muted">(${ticks.length})</span></div><div class="panel next-list manual-list"><div class="nl small muted">Things no API shares (items, minigames, some kills). Tick each one once it's done.</div>${tickList || `<div class="nl muted">Nothing to tick right now.</div>`}${ticks.length > 10 ? `<div class="nl small muted">…and ${ticks.length - 10} more further along.</div>` : ""}${tickedHtml}</div></div></div>`;
+      <div class="tile" data-go="training"><h3>Next training gap</h3><div class="small muted">${nextTrain ? `<b class="train">${sIcon(nextTrain.train[0].skill)}${nextTrain.train[0].skill} ${realLevel(nextTrain.train[0].skill)} → ${nextTrain.train[0].to}</b><br>${esc(trainHint(nextTrain.train[0]).method)}` : "Nothing to train right now"}</div></div></div>`)}
+    ${mfold("upcoming", "Coming up · tick yourself", `${open.length} steps left · ${ticks.length} to tick`, `<div class="grid2 eq"><div><div class="section-title">Coming up</div><div class="panel next-list">${upcoming || `<div class="nl muted">Nothing left.</div>`}</div></div>
+      <div><div class="section-title">✋ Tick these off yourself <span class="small muted">(${ticks.length})</span></div><div class="panel next-list manual-list"><div class="nl small muted">Things no API shares (items, minigames, some kills). Tick each one once it's done.</div>${tickList || `<div class="nl muted">Nothing to tick right now.</div>`}${ticks.length > 10 ? `<div class="nl small muted">…and ${ticks.length - 10} more further along.</div>` : ""}${tickedHtml}</div></div></div>`)}`;
+  const side = $(".home-side details"); if (side && IB) side.appendChild(IB);
   $$("#view .reqdone").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
   bindXpCard();
   $$(".g-card").forEach(c => c.onclick = e => { if (e.target.closest("a,summary,details")) return; showTab(c.dataset.go); });
@@ -1468,7 +1503,7 @@ async function init() {
   $("#rsn2").value = S.rsn;
   $("#rsn2").onkeydown = e => { if (e.key === "Enter") { $("#rsn").value = e.target.value; importPlayer(true); document.body.classList.remove("nav-open"); } };
   $("#footer").innerHTML = `Data from the <a href="https://oldschool.runescape.wiki" target="_blank" rel="noopener">Old School RuneScape Wiki</a> (CC BY-NC-SA 3.0); skill and item icons © Jagex, via the wiki. Stats: Old School hiscores and WikiSync. Prices: OSRS Wiki real-time prices. Wiki data ${esc(niceDate(D.meta.built_at))}. Not affiliated with Jagex.`;
-  if (S.imported) $("#import-status").textContent = `Last imported ${niceDate(S.imported.at)}`;
+  if (S.imported) $("#import-status").textContent = `Updated ${niceDate(S.imported.at)}`;
   refresh();
   loadItems().then(() => { if (S.bank && (TAB === "bank" || TAB === "combat")) refresh(); });
   const shared = new URLSearchParams(location.search).get("rsn");
