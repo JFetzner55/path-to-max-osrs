@@ -257,6 +257,11 @@ function activityWhy(r) {
   if (r.page && D.quests.quests[r.page] && activityDone(r)) return `<span class="tag auto">auto · ${esc(r.page)} ${questDone(r.page) ? "done" : "started"}</span>`;
   return "";
 }
+// OSRS combat level from your real levels
+function combatLevel() {
+  const L = k => realLevel(k), base = 0.25 * (L("Defence") + L("Hitpoints") + Math.floor(L("Prayer") / 2));
+  return Math.floor(base + Math.max(0.325 * (L("Attack") + L("Strength")), 0.325 * Math.floor(L("Ranged") * 1.5), 0.325 * Math.floor(L("Magic") * 1.5)));
+}
 function baseSteps() {
   const rows = D.quests.route[guideKey()] || [], Q = D.quests.quests;
   const out = []; let pending = [];
@@ -329,7 +334,7 @@ function buildRoute() {
     if (!done) for (const [k, x] of Object.entries(rowXp)) sim[k] = (sim[k] || 0) + x;
     if (st.kind === "quest" && !done) qp += D.quests.quests[st.name].qp || 0;
     st.after = SKILLS().filter(k => lv(k) !== before[k]).map(k => [k, lv(k)]);
-    if (st.kind === "info") st.status = train.length ? "yellow" : "green";
+    if (st.kind === "info") { const cm = /Combat to (\d+)/i.exec(st.text || ""); st.cbTarget = cm ? +cm[1] : null; st.status = train.length || (cm && combatLevel() < +cm[1]) ? "yellow" : "green"; }
     else if (done) st.status = "green";
     else if (st.kind === "quest") { const q = D.quests.quests[st.name]; st.status = q.prereq_quests.every(questDone) && questReqs(q).every(r => realLevel(r.skill) >= r.level) && (!q.qp_req || qpNow() >= q.qp_req) ? "yellow" : "red"; }
     else if (st.kind === "goal") { const g = goalById(st.id); st.status = goalSkillReqs(g).every(r => realLevel(r.skill) >= r.level) && goalQuests(g).every(questDone) ? "yellow" : "red"; }
@@ -419,9 +424,9 @@ function renderRoute() {
       <table><tr><th>Skill</th><th>Now → needed</th><th class="num">From quests</th><th class="num">You train</th><th>Start with (wiki guide)</th></tr>` +
       trl.map(t => { const h = trainHint({ skill: t.skill, fromXp: t.firstXp });
         return `<tr><td>${sIcon(t.skill)}${t.skill}</td><td>${t.from} → ${t.to}</td><td class="num good">${fmt(t.quest)} xp</td><td class="num">${fmt(t.xp)} xp</td><td><a href="#" class="train-link" data-skill="${t.skill}" data-to="${t.to}" data-from="${t.first}">${esc(h.method)}</a></td></tr>`; }).join("") + `</table></details>`;
-    const doneSt = st.filter(x => x.status === "green" && x.kind !== "info"), todoSt = st.filter(x => !(x.status === "green" && x.kind !== "info"));
+    const doneSt = st.filter(x => x.status === "green"), todoSt = st.filter(x => x.status !== "green");
     const head = `<div class="row row-head"><span>✓</span><span>Step</span><span>Notes (while you're here)</span><span>Levels after</span></div>`;
-    const nTodo = todoSt.filter(x => x.kind !== "info").length;
+    const nTodo = todoSt.length;
     html += todoSt.length ? `<details class="panel quest-table todo-group" data-p="${p}" ${S.todoClosed?.[p] ? "" : "open"}><summary>To do in this phase (${nTodo})</summary>${head}${todoSt.map(x => trainRows(x) + rowHtml(x)).join("")}</details>` : `<div class="panel card good">Everything in this phase is done.</div>`;
     if (doneSt.length) html += `<details class="panel quest-table done-group" data-p="${p}" ${S.doneOpen?.[p] ? "open" : ""}><summary>✔ Completed in this phase (${doneSt.length}) <span class="small muted">click to show</span></summary>${head}${doneSt.map(x => rowHtml(x)).join("")}</details>`;
   }
@@ -454,7 +459,7 @@ function afterHtml(s) { return s.after.map(([k, l]) => `<span class="after-i" ti
 function rowHtml(s) {
   const key = stepKey(s), open = S.openRows[key] ? "open" : "";
   const upTo = `<a href="#" class="mark-upto" data-i="${s.idx}" title="Tick every quest and step above this one, and this one">✔ Done everything up to here</a>`;
-  if (s.kind === "info") return `<div class="row info-row"><span class="tr-icon">ℹ</span><div class="span2">${esc(s.text)}</div><div class="after"></div></div>`;
+  if (s.kind === "info") return `<div class="row info-row status-${s.status}"><span class="tr-icon">${s.status === "green" ? "✔" : "ℹ"}</span><div class="span2">${esc(s.text.replace(/Combat Combat/, "Combat"))}${s.cbTarget ? ` <span class="tag ${combatLevel() >= s.cbTarget ? "sync" : "manual"}" title="Worked out from your levels">your combat: ${combatLevel()}</span>` : ""}</div><div class="after"></div></div>`;
   if (s.kind === "quest") {
     const q = D.quests.quests[s.name], r = s.row || {};
     const chips = questReqs(q).map(x => chipSkill(x.skill, x.level, realLevel(x.skill), x.boostable ? "boost" : "") + (x.boostable ? `<span class="small muted">boostable</span>` : "")).join("") +
