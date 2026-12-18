@@ -23,7 +23,7 @@
     <div class="rsn-row"><input id="wiki-q" name="search" type="search" placeholder="Search the wiki…" autocomplete="off" spellcheck="false"><button class="btn" type="submit">Search ↗</button></div>
   </form>
   <div class="account">
-    <div class="topfield" id="rsn-wrap"><label class="toplabel" for="rsn">Account <span class="toplabel-hint">· type a name or pick a saved one</span></label><div class="rsn-row"><input id="rsn" value="" placeholder="Old School name" maxlength="12" spellcheck="false" list="acct-list" autocomplete="off" title="Type an Old School RuneScape name and press Enter or Load. Click the arrow for accounts saved in this browser."><button id="btn-load" class="btn" type="button" title="Load this account">Load</button></div></div>
+    <div class="topfield" id="rsn-wrap"><label class="toplabel" for="rsn">Account <span class="toplabel-hint">· type a name or pick a saved one</span></label><div class="rsn-row"><input id="rsn" value="" placeholder="Old School name" maxlength="12" spellcheck="false" list="acct-list" autocomplete="off" title="Type an Old School RuneScape name and press Enter or Load. Click the arrow for accounts saved in this browser."><button id="btn-load" class="btn" type="button" title="Load this account">Load</button></div><div id="import-status"></div></div>
     <datalist id="acct-list"></datalist>
     <button id="btn-import" class="btn gold" title="Re-check the hiscores and WikiSync for the account you're viewing">↻ <span class="hide-sm">Refresh stats</span></button>
   </div>
@@ -41,13 +41,11 @@
       <button data-tab="bank"><span class="ni">▣</span>Bank</button>
       <button data-tab="settings"><span class="ni">⚙</span>Data &amp; settings</button>
     </nav>
-    <div class="nav-head">Account</div>
-    <div class="side-box">
+    <div class="nav-head show-sm">Account</div>
+    <div class="side-box show-sm">
       <label class="small muted show-sm">Viewing account</label>
       <div class="show-sm rsn-row" style="margin-bottom:8px"><input id="rsn2" spellcheck="false" list="acct-list" autocomplete="off" maxlength="12" placeholder="Type a name"><button id="btn-load2" class="btn" type="button">Load</button></div>
       <label class="gim-switch" title="The hiscores can't tell group ironmen apart from standard accounts. Tick this for a group ironman."><input type="checkbox" id="gim"> This is a group ironman</label>
-      <div id="import-status" class="small muted" style="margin-top:6px"></div>
-      <a href="#" id="switch-player" class="small">Load a different account</a>
     </div>
     <div class="nav-head">Links</div>
     <div class="side-links">

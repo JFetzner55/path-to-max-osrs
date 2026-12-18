@@ -516,6 +516,10 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 .xp-days{display:flex;gap:4px;margin:2px 0 6px}.xp-days .btn.active{outline:2px solid #90c040}.xp-total{margin-bottom:4px}.xp-total b{font-size:18px}
 .xp-svg{width:100%;height:auto;display:block}.xp-area{fill:rgba(144,192,64,.35)}.xp-line{fill:none;stroke:#4f8a2b;stroke-width:2;vector-effect:non-scaling-stroke}.xp-dot{fill:#4f8a2b}
 .xp-axis{stroke:#94866d;stroke-width:1;vector-effect:non-scaling-stroke}.xp-grid{stroke:#c7ad7a;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}.xp-lbl{font-size:10px;fill:#6b5a3e}
+#rsn-wrap #import-status{font-size:11px;color:#a99d84;margin-top:2px;line-height:1.2;min-height:13px}.side-box.show-sm{display:none}@media (max-width:820px){.side-box.show-sm{display:block}}
+.sstats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:auto;padding-top:10px}.sstat{border:1px solid #c7ad7a;border-radius:4px;padding:6px 8px;text-align:center;background:rgba(255,255,255,.25)}
+.sstat b{display:flex;align-items:center;justify-content:center;gap:4px;font-size:17px;color:#2b2116}.sstat span{display:block;font-size:11px;color:#6b5a3e}
+@media (max-width:700px){.sstats{grid-template-columns:repeat(2,1fr)}}
 .dtot{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
 .dbar-row{display:grid;grid-template-columns:150px 1fr 44px;gap:8px;align-items:center;margin:3px 0;font-size:13px}.dbar-pct{text-align:right;font-weight:700}
 .dbar{display:flex;gap:2px;height:20px}.dseg{position:relative;background:#cbb585;border:1px solid #94866d;border-radius:3px;overflow:hidden}

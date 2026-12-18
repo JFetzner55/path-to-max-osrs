@@ -149,7 +149,7 @@ async function importPlayer(force) {
       activities: hsOk ? Object.fromEntries((r.hiscores?.activities || []).filter(a => a.score > 0).map(a => [a.name, a.score])) : (prev?.activities || {}),
       syncQuests: ws?.quests || null, diaries: ws?.achievement_diaries || null, syncAt: ws?.timestamp || null,
       ca: ws?.combat_achievements ?? null, caIds: ws?.ca_ids || null, clog: ws?.collectionLogItemCount ?? null, sources: r.sources };
-    save(); st.textContent = `Updated ${niceDate(r.fetched_at)}`; busy(false);
+    save(); st.textContent = `Last imported ${niceDate(r.fetched_at)}`; busy(false);
     if (hsOk) { const tot = SKILLS().reduce((a, k) => a + (xp[k] || 0), 0), now = Date.now(), sn = (S.snapshots || []).filter(p => p.xp <= tot);
       if (sn.length && now - sn[sn.length - 1].t < 36e5) sn.pop(); sn.push({ t: now, xp: tot });
       const day = 864e5, seen = new Set(); S.snapshots = sn.filter(p => { if (now - p.t < 14 * day) return true; const d = Math.floor(p.t / day); if (seen.has(d)) return false; seen.add(d); return now - p.t < 366 * day; }); }
@@ -965,7 +965,7 @@ function glancePanel() {
     <div class="panel card g-card" data-go="max"><h3>Max cape</h3>${ring(maxPct() / 100, "to max", `${fmt(SKILLS().reduce((a, k) => a + Math.max(0, xpFor(k, 99) - (XP[k] || 0)), 0))} xp to go`)}
       ${tline("At 99", SKILLS().filter(k => realLevel(k) >= 99).length, SKILLS().length)}${tline("Total lvl", totalLevel(), 99 * SKILLS().length)}</div>
   </div><div class="glance-row2">
-    <div class="panel card g-card" data-go="max"><h3>Every skill toward 99 <span class="small muted">(closest first, left to right)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div></div>
+    <div class="panel card g-card" data-go="max"><h3>Every skill toward 99 <span class="small muted">(closest first, left to right)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div>${skillStats()}</div>
     ${xpCard()}
   </div>`;
 }
@@ -978,6 +978,15 @@ function womLoad(name) {
     .then(r => r.ok ? r.json() : []).then(j => { WOM[k] = { pts: (Array.isArray(j) ? j : []).map(p => ({ t: Date.parse(p.date), xp: p.value })).filter(p => p.xp > 0) }; })
     .catch(() => { WOM[k] = { pts: [] }; })
     .then(() => { if (TAB === "home" && (S.rsn || "").toLowerCase() === k) { const c = $("#xp-card"); if (c) { c.outerHTML = xpCard(); bindXpCard(); } } });
+}
+// a row of equal stat boxes under the skill bars
+function skillStats() {
+  const ks = SKILLS(), lv = ks.map(realLevel), left = ks.map(k => Math.max(0, xpFor(k, 99) - (XP[k] || 0)));
+  const near = ks.filter(k => realLevel(k) < 99).sort((a, b) => (xpFor(a, 99) - XP[a]) - (xpFor(b, 99) - XP[b]))[0];
+  const far = ks.filter(k => realLevel(k) < 99).sort((a, b) => (xpFor(b, 99) - XP[b]) - (xpFor(a, 99) - XP[a]))[0];
+  const box = (v, l) => `<div class="sstat"><b>${v}</b><span>${l}</span></div>`;
+  return `<div class="sstats">${box((lv.reduce((a, b) => a + b, 0) / ks.length).toFixed(1), "average level")}${box(`${lv.filter(l => l >= 90).length} / ${ks.length}`, "skills at 90+")}
+    ${box(near ? `${sIcon(near)}${fmt(xpFor(near, 99) - XP[near])}` : "–", near ? `closest: ${near}` : "all 99")}${box(far ? `${sIcon(far)}${fmt(xpFor(far, 99) - XP[far])}` : "–", far ? `farthest: ${far}` : "all 99")}</div>`;
 }
 function xpCard() {
   if (!S.rsn || !S.imported) return "";
@@ -1457,11 +1466,10 @@ async function init() {
   $("#menu-btn").onclick = () => document.body.classList.toggle("nav-open");
   window.addEventListener("popstate", () => { const t = location.hash.slice(1); if (PAGES[t] && t !== TAB) { TAB = t; refresh(); } });
   setupSearch();
-  $("#switch-player").onclick = e => { e.preventDefault(); switchPlayer(""); $("#rsn").value = ""; $("#rsn2").value = ""; $("#import-status").textContent = ""; save(); showTab("home"); };
   $("#rsn2").value = S.rsn;
   $("#rsn2").onkeydown = e => { if (e.key === "Enter") { $("#rsn").value = e.target.value; importPlayer(true); document.body.classList.remove("nav-open"); } };
   $("#footer").innerHTML = `Data from the <a href="https://oldschool.runescape.wiki" target="_blank" rel="noopener">Old School RuneScape Wiki</a> (CC BY-NC-SA 3.0); skill and item icons © Jagex, via the wiki. Stats: Old School hiscores and WikiSync. Prices: OSRS Wiki real-time prices. Wiki data ${esc(niceDate(D.meta.built_at))}. Not affiliated with Jagex.`;
-  if (S.imported) $("#import-status").textContent = `Last update ${niceDate(S.imported.at)}`;
+  if (S.imported) $("#import-status").textContent = `Last imported ${niceDate(S.imported.at)}`;
   refresh();
   loadItems().then(() => { if (S.bank && (TAB === "bank" || TAB === "combat")) refresh(); });
   const shared = new URLSearchParams(location.search).get("rsn");
