@@ -105,6 +105,9 @@ def main():
     check_static(quests)
     print("Training: each skill's wiki training guide")
     guides = build_guides.build(build_quests.SKILLS)
+    import build_achievements
+    print("Achievement diaries and Combat Achievements")
+    diaries, cas = build_achievements.build()
     combat = {"gear": {s: [{"level": l, "weapons": wp, "armour": ar} for l, wp, ar in t] for s, t in GEAR.items()}}
     prices = build_prices(gear_items(GEAR))
     skills = build_quests.SKILLS
@@ -117,6 +120,8 @@ def main():
     save("goals.json", {"goals": GOALS, "phases": PHASES, "kc_proves_quest": KC_PROVES_QUEST})
     save("guides.json", guides)
     save("combat.json", combat)
+    save("diaries.json", diaries)
+    save("ca.json", cas)
     save("prices.json", prices)
     now = datetime.datetime.now().isoformat(timespec="minutes")
     save("meta.json", {"built_at": now, "prices_at": now, "skills": skills,

@@ -4,7 +4,8 @@
 
 Serves the web app and proxies the RuneScape APIs (which block direct browser calls).
 """
-import json, os, re, subprocess, sys, threading, time, urllib.parse, urllib.request
+import gzip, json, os, re, subprocess, sys, threading, time, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -54,7 +55,16 @@ def player(rsn, force=False):
         for k in list(CACHE):
             if name in k:
                 CACHE.pop(k)
-    out = {"rsn": rsn, "fetched_at": time.strftime("%Y-%m-%d %H:%M"), "sources": {}}
+    out = {"rsn": rsn, "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "sources": {}}
+    # Ask the hiscores and WikiSync for everything at once (the code below then reads the cache), so loading
+    # an account takes as long as the slowest call instead of all of them added together.
+    with ThreadPoolExecutor(5) as pool:
+        list(pool.map(lambda a: fetch_retry(*a), [
+            (f"https://secure.runescape.com/m=hiscore_oldschool/index_lite.json?player={name}", 4),
+            (f"https://secure.runescape.com/m=hiscore_oldschool_ultimate/index_lite.json?player={name}", 3),
+            (f"https://secure.runescape.com/m=hiscore_oldschool_hardcore_ironman/index_lite.json?player={name}", 3),
+            (f"https://secure.runescape.com/m=hiscore_oldschool_ironman/index_lite.json?player={name}", 3),
+            (f"https://sync.runescape.wiki/runelite/player/{name}/STANDARD", 2)]))
     st, body = fetch_retry(f"https://secure.runescape.com/m=hiscore_oldschool/index_lite.json?player={name}", 4)
     if st == 200:
         try:
@@ -84,6 +94,7 @@ def player(rsn, force=False):
             ws = json.loads(body)
             out["wikisync"] = {k: ws.get(k) for k in ("timestamp", "quests", "achievement_diaries", "levels", "collectionLogItemCount")}
             out["wikisync"]["combat_achievements"] = len(ws.get("combat_achievements") or [])
+            out["wikisync"]["ca_ids"] = ws.get("combat_achievements") or []
             out["sources"]["wikisync"] = "ok"
         except ValueError:
             out["sources"]["wikisync"] = "bad response"
@@ -176,6 +187,22 @@ def custom_goal(page):
     return {"id": "custom_" + re.sub(r"\W+", "_", title.lower()), "title": title, "custom": True, "wiki": link, "requires": req}
 
 
+STATIC = {}
+
+
+def static_entry(path):
+    """(mtime, etag, raw bytes, gzipped bytes or None), re-read when the file changes."""
+    m = os.path.getmtime(path)
+    e = STATIC.get(path)
+    if e and e[0] == m:
+        return e
+    raw = open(path, "rb").read()
+    gz = gzip.compress(raw, 6) if len(raw) > 1400 and not path.endswith((".png", ".gif", ".jpg", ".webp")) else None
+    e = (m, '"%x-%x"' % (int(m * 1000), len(raw)), raw, gz)
+    STATIC[path] = e
+    return e
+
+
 class H(SimpleHTTPRequestHandler):
     # Windows can map .js/.css oddly in the registry, so pin the types.
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".css": "text/css",
@@ -185,6 +212,50 @@ class H(SimpleHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+    def end_headers(self):
+        # Always revalidate the site's own files so a new deploy shows up on the next load.
+        if not getattr(self, "_cc", False) and not self.path.startswith(("/api/", "/data/")):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def send_static(self, path):
+        """Serve a file gzipped (when the browser allows) with an ETag, so repeat visits get a tiny
+        "304 Not Modified" instead of downloading the data again."""
+        e = static_entry(path)
+        self._cc = True  # this method sets its own Cache-Control
+        if self.headers.get("If-None-Match") == e[1]:
+            self.send_response(304)
+            self.send_header("ETag", e[1])
+            self.end_headers()
+            return
+        ctype = self.guess_type(path)
+        if ctype.startswith("text/") or ctype.endswith(("json", "javascript", "svg+xml")):
+            ctype += "; charset=utf-8" if "charset" not in ctype else ""
+        body = e[3] if e[3] is not None and "gzip" in (self.headers.get("Accept-Encoding") or "") else e[2]
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("ETag", e[1])
+        # Icons never change; everything else is re-checked on each visit (cheap, thanks to the ETag).
+        self.send_header("Cache-Control", "public, max-age=604800" if "/icons/" in path.replace(os.sep, "/") else "no-cache")
+        if body is e[3]:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def send_index(self):
+        web = os.path.join(ROOT, "web")
+        ver = str(int(max(os.path.getmtime(os.path.join(web, f)) for f in ("app.js", "style.css", "index.html"))))
+        b = open(os.path.join(web, "index.html"), encoding="utf-8").read()
+        b = b.replace('href="style.css"', f'href="style.css?v={ver}"').replace('src="app.js"', f'src="app.js?v={ver}"').encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
 
     def send_json(self, obj, status=200):
         b = json.dumps(obj).encode()
@@ -201,12 +272,7 @@ class H(SimpleHTTPRequestHandler):
         if u.path.startswith("/data/"):
             f = os.path.join(ROOT, "data", os.path.basename(u.path))
             if os.path.exists(f):
-                b = open(f, "rb").read()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(b)
+                self.send_static(f)
             else:
                 self.send_json({"error": "data not built yet - run build_data.py"}, 404)
             return
@@ -224,6 +290,11 @@ class H(SimpleHTTPRequestHandler):
                 return self.send_json(custom_goal((q.get("page") or [""])[0]))
             except Exception as e:
                 return self.send_json({"error": str(e)}, 500)
+        if u.path in ("/", "/index.html"):
+            return self.send_index()
+        f = self.translate_path(self.path)
+        if os.path.isfile(f):
+            return self.send_static(f)
         return super().do_GET()
 
     def do_POST(self):

@@ -71,7 +71,7 @@ GOALS = [
     {"id": "slayer_helm", "title": "Slayer helmet", "phase": 2, "wiki": w("Slayer helmet"),
      "requires": [S("Crafting", 55), M("Unlock 'Malevolent masquerade' for 400 Slayer points", "Slayer helmet")]},
     {"id": "god_cape", "title": "Imbued god cape (Mage Arena II)", "phase": 2, "wiki": w("Mage Arena II"),
-     "requires": [S("Magic", 75), M("Finish the Mage Arena I and II miniquests", "Mage Arena II")]},
+     "requires": [S("Magic", 75), Q("Mage Arena I"), Q("Mage Arena II")]},
     {"id": "hard_diaries", "title": "Key hard diaries", "phase": 2, "wiki": w("Achievement Diary"),
      "requires": [DI("Ardougne", "Hard"), DI("Varrock", "Hard"), DI("Morytania", "Hard"), DI("Lumbridge & Draynor", "Hard")]},
     # ---- Phase 3 ----
@@ -86,7 +86,13 @@ GOALS = [
     {"id": "tob", "title": "First Theatre of Blood", "phase": 3, "wiki": w("Theatre of Blood"), "challenge": True,
      "requires": [KC("Theatre of Blood", "Finish a Theatre of Blood raid")]},
     {"id": "quest_cape", "title": "Quest point cape", "phase": 3, "wiki": w("Quest point cape"), "requires": [{"type": "all_quests"}]},
-    {"id": "elite_diaries", "title": "Achievement Diary cape", "phase": 3, "wiki": w("Achievement diary cape"),
+    {"id": "easy_diaries", "title": "All Easy diaries", "phase": 1, "wiki": w("Achievement Diary"), "qol": True,
+     "requires": [DI(a, "Easy") for a in ["Ardougne", "Desert", "Falador", "Fremennik", "Kandarin", "Karamja", "Kourend & Kebos", "Lumbridge & Draynor", "Morytania", "Varrock", "Western Provinces", "Wilderness"]]},
+    {"id": "medium_diaries", "title": "All Medium diaries", "phase": 2, "wiki": w("Achievement Diary"), "qol": True,
+     "requires": [DI(a, "Medium") for a in ["Ardougne", "Desert", "Falador", "Fremennik", "Kandarin", "Karamja", "Kourend & Kebos", "Lumbridge & Draynor", "Morytania", "Varrock", "Western Provinces", "Wilderness"]]},
+    {"id": "all_hard_diaries", "title": "All Hard diaries", "phase": 3, "wiki": w("Achievement Diary"), "qol": True,
+     "requires": [DI(a, "Hard") for a in ["Ardougne", "Desert", "Falador", "Fremennik", "Kandarin", "Karamja", "Kourend & Kebos", "Lumbridge & Draynor", "Morytania", "Varrock", "Western Provinces", "Wilderness"]]},
+    {"id": "elite_diaries", "title": "Achievement Diary cape", "phase": 4, "wiki": w("Achievement diary cape"),
      "requires": [DI(a, "Elite") for a in ["Ardougne", "Desert", "Falador", "Fremennik", "Kandarin", "Karamja", "Kourend & Kebos",
                                             "Lumbridge & Draynor", "Morytania", "Varrock", "Western Provinces", "Wilderness"]]},
     # ---- Phase 4 ----
