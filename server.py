@@ -92,6 +92,60 @@ def player(rsn, force=False):
     return out
 
 
+ITEMS = {"at": 0, "data": None}
+GROUPIRON = os.environ.get("GROUPIRON_URL", "https://groupiron.men").rstrip("/")  # or a self-hosted copy
+
+
+def item_table():
+    """Item id -> [name, GE price, icon] for every item, from the OSRS Wiki real-time prices API. Kept for 6 hours."""
+    if ITEMS["data"] and time.time() - ITEMS["at"] < 6 * 3600:
+        return ITEMS["data"]
+    st, body = fetch("https://prices.runescape.wiki/api/v1/osrs/mapping", 6 * 3600)
+    st2, body2 = fetch("https://prices.runescape.wiki/api/v1/osrs/latest", 3600)
+    if st != 200:
+        return ITEMS["data"] or {}
+    latest = json.loads(body2).get("data", {}) if st2 == 200 else {}
+    out = {}
+    for it in json.loads(body):
+        p = latest.get(str(it["id"])) or {}
+        hi, lo = p.get("high"), p.get("low")
+        price = (hi + lo) // 2 if hi and lo else hi or lo
+        out[str(it["id"])] = [it["name"], price, it.get("icon")]
+    ITEMS.update(at=time.time(), data=out)
+    return out
+
+
+def pairs(arr):
+    """groupiron.men sends items as a flat list [id, qty, id, qty, ...]; keep the ones with a quantity."""
+    arr = arr or []
+    return [[arr[i], arr[i + 1]] for i in range(0, len(arr) - 1, 2) if arr[i] > 0 and arr[i + 1] > 0]
+
+
+def groupiron(group, token):
+    """Latest data for every member of a groupiron.men group (Group Ironmen Tracker plugin).
+    The token is sent only to groupiron.men and never stored or logged here."""
+    url = f"{GROUPIRON}/api/group/{urllib.parse.quote(group.strip())}/get-group-data?from_time=1970-01-01T00:00:00.000Z"
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Authorization": token.strip()})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            members = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return {"error": "groupiron.men didn't accept that group name and token." if e.code in (401, 403, 404) else f"groupiron.men answered HTTP {e.code}."}
+    except Exception as e:
+        return {"error": f"Couldn't reach groupiron.men ({e.__class__.__name__}). Try again in a minute."}
+    out = {"members": [], "shared": []}
+    for m in members:
+        if m.get("name") == "@SHARED":
+            out["shared"] = pairs(m.get("shared_bank"))
+            continue
+        out["members"].append({"name": m.get("name"), "updated": m.get("last_updated"), "bank": pairs(m.get("bank")),
+                               "inventory": pairs(m.get("inventory")), "equipment": pairs(m.get("equipment")),
+                               "seed_vault": pairs(m.get("seed_vault")), "rune_pouch": pairs(m.get("rune_pouch"))})
+        if m.get("shared_bank"):
+            out["shared"] = pairs(m.get("shared_bank"))
+    return out
+
+
 def run_job(kind):
     if JOB["running"]:
         return False
@@ -161,6 +215,8 @@ class H(SimpleHTTPRequestHandler):
             if not rsn:
                 return self.send_json({"error": "no name given"}, 400)
             return self.send_json(player(rsn, force=q.get("refresh") == ["1"]))
+        if u.path == "/api/items":
+            return self.send_json(item_table())
         if u.path == "/api/job":
             return self.send_json(JOB)
         if u.path == "/api/goal":
@@ -172,6 +228,15 @@ class H(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == "/api/groupiron":
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(min(n, 10000)) or b"{}")
+            except ValueError:
+                return self.send_json({"error": "bad request"}, 400)
+            if not body.get("group") or not body.get("token"):
+                return self.send_json({"error": "Enter your groupiron.men group name and token."}, 400)
+            return self.send_json(groupiron(str(body["group"]), str(body["token"])))
         if u.path in ("/api/refresh-prices", "/api/rebuild"):
             kind = "prices" if u.path.endswith("prices") else "fresh"
             if PUBLIC and kind == "fresh":
