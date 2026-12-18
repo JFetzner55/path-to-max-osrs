@@ -12,6 +12,8 @@
 <header class="masthead">
   <button id="menu-btn" class="menu-btn" aria-label="Menu">☰</button>
   <a class="brand" href="#home"><img src="logo.svg" alt=""><span class="brand-name">Path to Max OSRS</span></a>
+  <button id="name-chip" class="name-chip" type="button" title="Switch account" hidden></button>
+  <button id="search-btn" class="icon-btn" type="button" aria-label="Search" title="Search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
   <div class="search-wrap">
     <input id="search" type="search" placeholder="Search quests, skills, goals…" autocomplete="off" spellcheck="false">
     <div id="search-results" class="search-results" hidden></div>
@@ -70,6 +72,13 @@
   </div>
 </div>
 <footer id="footer"></footer>
+<nav class="bottombar" aria-label="Pages">
+  <button data-tab="home"><span class="ni">⌂</span>Home</button>
+  <button data-tab="route"><span class="ni">✦</span>Route</button>
+  <button data-tab="training"><span class="ni">⚒</span>Training</button>
+  <button data-tab="max"><span class="ni">✪</span>Max</button>
+  <button data-more="1"><span class="ni">☰</span>More</button>
+</nav>
 <div id="tooltip" class="tooltip" hidden></div>
 <script src="app.js"></script>
 </body>
