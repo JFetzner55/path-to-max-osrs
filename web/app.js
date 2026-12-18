@@ -409,6 +409,8 @@ function renderRoute() {
     <a href="#" id="phases-all" class="small">Expand all</a> · <a href="#" id="phases-none" class="small">Collapse all</a>
     <span class="muted small">Red = can't start yet · Yellow = ready · Green = done. Click a name for details.</span></div>`;
   html += questChecklist();
+  const nextStep = ROUTE.steps.find(x => x.status !== "green" && x.kind !== "info");
+  if (nextStep) html += `<div class="next-bar"><span class="nb-text"><span class="eyebrow">Next step · phase ${nextStep.phase}</span><b>${esc(stepTitle(nextStep))}</b></span><a href="#" class="btn gold nb-go" id="next-go">Go ↓</a></div>`;
   for (const p of phases.map(String)) {
     const st = byPhase[p]; const real = st.filter(s => s.kind !== "info"), done = real.filter(s => s.status === "green").length;
     const isOpen = S.phaseOpen?.[p] ?? (p === firstOpen), cur = p === firstOpen;
@@ -428,12 +430,19 @@ function renderRoute() {
     const doneSt = st.filter(x => x.status === "green"), todoSt = st.filter(x => x.status !== "green");
     const head = `<div class="row row-head"><span>✓</span><span>Step</span><span>Notes (while you're here)</span><span>Levels after</span></div>`;
     const todoShown = S.canStart ? todoSt.filter(x => x.status === "yellow" && !x.train.length && x.kind !== "info") : todoSt, nTodo = todoSt.length;
-    html += todoSt.length ? `<details class="panel quest-table todo-group" data-p="${p}" ${S.todoClosed?.[p] ? "" : "open"}><summary>To do in this phase (${nTodo})${S.canStart ? ` <span class="small muted">· showing the ${todoShown.length} you can start now</span>` : ""}</summary>${head}${todoShown.map(x => trainRows(x) + rowHtml(x)).join("") || `<div class="row"><span></span><div class="span2 muted">Nothing here you can start right now. Untick "Can start now" to see what's blocking.</div></div>`}</details>` : `<div class="panel card good">Everything in this phase is done.</div>`;
+    html += todoSt.length ? `<details class="panel quest-table todo-group" data-p="${p}" ${S.todoClosed?.[p] ? "" : "open"}><summary>To do in this phase (${nTodo})${S.canStart ? ` <span class="small muted">· showing the ${todoShown.length} you can start now</span>` : ""}</summary>${head}${todoShown.slice(0, S.routeAll?.[p] ? 1e9 : STEPS_SHOWN).map(x => trainRows(x) + rowHtml(x)).join("") + (todoShown.length > STEPS_SHOWN && !S.routeAll?.[p] ? `<button class="btn ip-more" data-p="${p}">Show the other ${todoShown.length - STEPS_SHOWN} steps in this phase</button>` : "") || `<div class="row"><span></span><div class="span2 muted">Nothing here you can start right now. Untick "Can start now" to see what's blocking.</div></div>`}</details>` : `<div class="panel card good">Everything in this phase is done.</div>`;
     if (doneSt.length) html += `<details class="panel quest-table done-group" data-p="${p}" ${S.doneOpen?.[p] ? "open" : ""}><summary>✔ Completed in this phase (${doneSt.length}) <span class="small muted">click to show</span></summary>${head}${doneSt.map(x => rowHtml(x)).join("")}</details>`;
   }
   $("#view").innerHTML = html;
   bindRoute();
+  const hereRow = nextStep && $(`.row[data-key="${CSS.escape(stepKey(nextStep))}"]`); if (hereRow) hereRow.classList.add("ihere");
+  $$(".ip-more").forEach(b => b.onclick = () => { S.routeAll = S.routeAll || {}; S.routeAll[b.dataset.p] = true; save(); renderRoute(); });
+  const go = $("#next-go"); if (go) go.onclick = e => { e.preventDefault(); const ph = String(nextStep.phase);
+    S.phaseOpen = S.phaseOpen || {}; S.phaseOpen[ph] = true; if (S.todoClosed) S.todoClosed[ph] = false; save(); renderRoute();
+    setTimeout(() => $(".row.ihere")?.scrollIntoView({ block: "center" }), 50); };
 }
+const STEPS_SHOWN = 25; // open steps listed per phase before "show more"
+const stepTitle = x => x.kind === "quest" ? x.name : x.kind === "act" ? x.row.label : "★ " + (goalById(x.id)?.title || "");
 function trainRows(s) {
   if (s.status === "green" && s.kind !== "info") return "";
   return s.train.map(t => {
@@ -759,7 +768,7 @@ function renderMax() {
     <div class="grid2">${questCapeCard()}
       ${diaryCapeCard()}</div>
     ${diaryBars()}
-    <div class="panel card"><table><tr><th>Skill</th><th class="num">Level</th><th class="num">XP</th><th class="num">XP to 99</th><th>Progress</th><th></th></tr>
+    <div class="panel card"><table class="max-table"><tr><th>Skill</th><th class="num">Level</th><th class="num">XP</th><th class="num">XP to 99</th><th>Progress</th><th></th></tr>
     ${rows.map(r => `<tr><td>${sIcon(r.s)}<a href="#" class="go-train" data-s="${r.s}">${r.s}</a></td><td class="num">${realLevel(r.s)}</td><td class="num">${fmt(r.x)}</td><td class="num">${fmt(r.need)}</td>
       <td style="min-width:140px"><div class="xpbar"><div style="width:${r.pct.toFixed(1)}%"></div><span>${r.pct.toFixed(1)}%</span></div></td><td class="small">${r.need ? `<a href="#" class="go-train" data-s="${r.s}">Training guide →</a>` : "✔ 99"}</td></tr>`).join("")}</table></div>`;
   $$(".go-train").forEach(a => a.onclick = e => { e.preventDefault(); S.trainSkill = a.dataset.s; S.trainFrom = null; S.trainTo = 99; save(); showTab("training"); });
@@ -1020,10 +1029,15 @@ function showTab(t, opts = {}) {
   document.body.classList.remove("nav-open");
   refresh();
   if (!opts.keepScroll) window.scrollTo(0, 0);
+  // On a phone the route opens at the step you're on, not at the top of a long page.
+  if (TAB === "route" && !opts.keepScroll && PHONE()) { const h = $(".row.ihere"); if (h) h.scrollIntoView({ block: "center" }); }
 }
+const PHONE = () => window.matchMedia("(max-width:820px)").matches;
 function refresh() {
   computeXP(); computeQuests(); renderSkills(); ROUTE = null;
-  $$(".tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === TAB));
+  $$(".tabs button, .bottombar button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === TAB));
+  const more = $(".bottombar [data-more]"); if (more) more.classList.toggle("active", !["home", "route", "training", "max"].includes(TAB));
+  const chip = $("#name-chip"); if (chip) { chip.hidden = !S.rsn; chip.innerHTML = S.rsn ? `${accountBadge()}<span>${esc(S.rsn)}</span><span class="caret">▾</span>` : ""; }
   $("#page-title").textContent = PAGES[TAB];
   $("#crumbs").innerHTML = TAB === "home" ? "Planner" : `<a href="#home">Planner</a> › ${PAGES[TAB]}`;
   $(".content-grid").classList.toggle("wide", WIDE.has(TAB)); fillAccounts();
@@ -1148,7 +1162,8 @@ function renderHome() {
   for (const g of activeGoals().filter(g => !goalMet(g))) for (const x of manualTodo(g)) ticks.push({ g, ...x });
   const tickList = ticks.slice(0, 10).map(x => `<label class="nl tick"><input type="checkbox" class="reqdone" data-k="${x.k}"><span><b>${esc(x.g.title)}</b> · ${esc(x.r.text || "")}</span>${x.r.wiki ? `<a class="qlink" href="${x.r.wiki}" target="_blank" rel="noopener">Wiki ↗</a>` : ""}</label>`).join("");
   const syncNote = hasSync() ? "" : `<div class="panel card small">📜 <b>Quests aren't on the OSRS hiscores.</b> Tick yours on the <a href="#route">Quest route</a> ("✔ Done everything up to here" is quickest), or turn on the <a href="https://oldschool.runescape.wiki/w/RuneScape:WikiSync" target="_blank" rel="noopener">WikiSync</a> plugin in RuneLite and press Refresh stats.</div>`;
-  $("#view").innerHTML = `${syncNote}${gainsCard()}${nextStepsCard(R)}<div class="hero">${hero}</div>${glancePanel()}
+  const strip = `<div class="acct-strip">${accountBadge()}<b>${esc(S.rsn)}</b><span>Total ${totalLevel()}</span><span>Combat ${combatLevel()}</span><span>QP ${qpNow()}</span></div>`;
+  $("#view").innerHTML = `${strip}<div class="hero">${hero}</div>${syncNote}${gainsCard()}${nextStepsCard(R)}${glancePanel()}
     <div class="tiles">${tiles}
       <div class="tile" data-go="max"><h3>Max cape</h3><div class="big">${maxed} / ${SKILLS().length}</div><div class="small muted">skills at 99 · ${fmt(to99)} xp to go</div><div class="xpbar"><div style="width:${maxPct().toFixed(1)}%"></div><span>${maxPct().toFixed(1)}%</span></div></div>
       <div class="tile" data-go="training"><h3>Next training gap</h3><div class="small muted">${nextTrain ? `<b class="train">${sIcon(nextTrain.train[0].skill)}${nextTrain.train[0].skill} ${realLevel(nextTrain.train[0].skill)} → ${nextTrain.train[0].to}</b><br>${esc(trainHint(nextTrain.train[0]).method)}` : "Nothing to train right now"}</div></div></div>
@@ -1249,4 +1264,27 @@ init();
   const set = () => { const m = document.querySelector(".masthead"); if (m) document.documentElement.style.setProperty("--mh", m.offsetHeight + "px"); };
   set(); window.addEventListener("resize", set); window.addEventListener("load", set);
   if (window.ResizeObserver) { const m = document.querySelector(".masthead"); if (m) new ResizeObserver(set).observe(m); }
+})();
+
+// Phone layout: bottom tab bar, name chip, search behind an icon, and tables that turn into cards.
+(function phoneLayout() {
+  $$(".bottombar button[data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+  const more = $(".bottombar [data-more]"); if (more) more.onclick = () => document.body.classList.toggle("nav-open");
+  const chip = $("#name-chip"); if (chip) chip.onclick = () => { document.body.classList.add("nav-open"); setTimeout(() => $("#rsn2")?.focus(), 150); };
+  const sb = $("#search-btn"); if (sb) sb.onclick = () => { const on = document.body.classList.toggle("search-open"); if (on) $("#search").focus(); };
+  $("#search")?.addEventListener("blur", () => setTimeout(() => { if (!$("#search").value) document.body.classList.remove("search-open"); }, 200));
+  // Tapping outside the open menu closes it.
+  document.addEventListener("click", e => { if (document.body.classList.contains("nav-open") && !e.target.closest(".sidebar, .bottombar, #menu-btn, #name-chip")) document.body.classList.remove("nav-open"); });
+  // Simple tables (one header row, no merged cells) get a label on each cell so CSS can show them as cards on phones.
+  const label = () => $$("#view table").forEach(t => {
+    if (t.classList.contains("ipath-t") || t.classList.contains("max-table") || t.dataset.stack) return;
+    const rows = [...t.rows], head = rows[0];
+    if (!head || rows.length < 2 || [...head.cells].some(c => c.tagName !== "TH") || head.cells.length < 3) return;
+    if (t.querySelector("[colspan]:not([colspan='1']),[rowspan]:not([rowspan='1'])")) return;
+    const names = [...head.cells].map(c => c.textContent.trim());
+    rows.slice(1).forEach(r => [...r.cells].forEach((c, i) => { if (names[i]) c.dataset.label = names[i]; }));
+    head.classList.add("stack-head"); t.classList.add("stack"); t.dataset.stack = "1";
+  });
+  const v = $("#view"); if (v && window.MutationObserver) new MutationObserver(() => requestAnimationFrame(label)).observe(v, { childList: true, subtree: true });
+  label();
 })();
