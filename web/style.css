@@ -730,4 +730,17 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 .side-acct-extra{display:flex;flex-direction:column;gap:6px;font-size:12px}.side-acct-extra .gim-switch{display:flex;align-items:center;gap:6px;color:#e6d6ab}
 /* phone menu: scrolls clear of the bottom tab bar, so the last links (Switch to RuneScape 3) are always reachable */
 @media (max-width:820px){.sidebar{overflow-y:auto!important;-webkit-overflow-scrolling:touch;height:calc(100dvh - var(--mh,52px))!important}.sidebar .side-inner{padding-bottom:96px}
-  .side-inner{display:flex;flex-direction:column}.side-inner .side-switch{order:-1;margin:4px 12px 12px}}
+  .side-inner{display:flex;flex-direction:column}.side-inner .side-switch-wrap{order:-1;margin:4px 0 12px}}
+/* switch button: styled like the other site (RS3 navy and gold), with that site's own crest */
+.side-switch.to-rs3{display:flex;align-items:center;gap:10px;text-align:left;padding:8px 10px;background:linear-gradient(180deg,#1d2c44,#0d1522);border:1px solid #e0b04a;border-radius:5px;color:#f3dc96!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.08);text-decoration:none!important}
+.side-switch.to-rs3:hover{border-color:#ffd77a;background:linear-gradient(180deg,#243652,#101a2a)}
+.side-switch.to-rs3 img{width:30px;height:30px;flex:none}
+.side-switch .ss-text{display:flex;flex-direction:column;line-height:1.2;min-width:0}
+.side-switch .ss-text small{font:600 10px Inter,sans-serif;text-transform:uppercase;letter-spacing:.08em;color:#9fb0c8}
+.side-switch .ss-text b{font:700 13px Georgia,serif;color:#f3dc96}
+.side-switch .ss-arr{margin-left:auto;font-weight:700;color:#e0b04a}
+.side-switch-wrap{margin-top:10px}.side-switch-wrap .side-switch{margin:0 12px}
+.ss-pitch{font:600 11px Inter,sans-serif;color:#90c040;margin:0 12px 5px;padding-left:2px}
+.side-switch .ss-text small{text-transform:none;letter-spacing:0;font-size:11px;font-weight:500}
+.side-switch .ss-text b{white-space:nowrap;font-size:14px}.ss-pitch{white-space:nowrap;font-size:10.5px;overflow:hidden;text-overflow:ellipsis}
+.ss-pitch{white-space:normal;font-size:11px;line-height:1.35}.side-switch .ss-arr{padding-left:6px}
