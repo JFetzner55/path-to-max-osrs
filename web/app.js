@@ -942,23 +942,25 @@ function glancePanel() {
   const sk = SKILLS().map(k => [k, Math.min(1, (XP[k] || 0) / xpFor(k, 99))]).sort((a, b) => b[1] - a[1]);
   const tierDone = TIERS.map(t => [t, DIARY_AREAS.filter(a => diaryDone(a, t)).length]);
   const ca = caStats();
+  const tline = (t, d, n) => `<div class="tier-line"><span class="tl-name">${t}</span><div class="sbar">${d ? `<div class="sb-done" style="flex:${d}"></div>` : ""}${n - d ? `<div style="flex:${n - d}"></div>` : ""}</div><span class="tl-n">${d}/${n}</span></div>`;
   const ring = (pct, label, sub) => `<div class="ring" style="--p:${(pct * 100).toFixed(1)}"><div><b>${Math.round(pct * 100)}%</b><span>${label}</span></div></div><div class="small muted ring-sub">${sub}</div>`;
   // cards run left to right from closest to done to furthest; the max cape is always last
   let dAll = 0, dDone = 0; for (const a of DIARY_AREAS) for (const t of TIERS) { const n = (D.diaries?.[a]?.tiers[t]?.tasks || []).length; dAll += n; for (let k = 0; k < n; k++) if (diaryTaskDone(a, t, k)) dDone++; }
   const cards = [
-    [e.done.length / nq, `<div class="panel card g-card" data-go="route"><h3>Quests</h3>${ring(e.done.length / nq, "quests", `${e.done.length} / ${nq} done · ${qpNow()} QP`)}
-      ${stackBar([["Done", e.done.length, "done"], ["Can start", e.ready.length, "ready"], ["Need levels", e.levels.length, "lvl"], ["Need quests", e.quests.length, "blk"]], nq)}</div>`],
-    [dAll ? dDone / dAll : 0, `<div class="panel card g-card" data-go="goals"><h3>Achievement diaries</h3><div class="small muted" style="margin:-4px 0 6px">${dAll ? Math.round(100 * dDone / dAll) : 0}% of all tasks</div>${tierDone.map(([t, d]) => `<div class="tier-line"><span class="tl-name">${t}</span><div class="sbar">${d ? `<div class="sb-done" style="flex:${d}"></div>` : ""}${12 - d ? `<div style="flex:${12 - d}"></div>` : ""}</div><span class="tl-n">${d}/12</span></div>`).join("")}</div>`],
+    [e.done.length / nq, `<div class="panel card g-card" data-go="route"><h3>Quests</h3>${ring(e.done.length / nq, "quests", `${qpNow()} quest points`)}
+      ${tline("Done", e.done.length, nq)}${tline("Can start", e.ready.length, nq - e.done.length)}${tline("Need levels", e.levels.length, nq - e.done.length)}${tline("Need quests", e.quests.length, nq - e.done.length)}</div>`],
+    [dAll ? dDone / dAll : 0, `<div class="panel card g-card" data-go="goals"><h3>Diaries</h3>${ring(dAll ? dDone / dAll : 0, "tasks", `${dDone} / ${dAll} tasks · ${tierDone.reduce((a, x) => a + x[1], 0)} / 48 tiers`)}${tierDone.map(([t, d]) => `<div class="tier-line"><span class="tl-name">${t}</span><div class="sbar">${d ? `<div class="sb-done" style="flex:${d}"></div>` : ""}${12 - d ? `<div style="flex:${12 - d}"></div>` : ""}</div><span class="tl-n">${d}/12</span></div>`).join("")}</div>`],
     (() => { const gl = activeGoals(), gq = gl.filter(g => g.qol), gg = gl.filter(g => !g.qol), m = x => x.filter(g => goalMet(g)).length;
       const pct = gl.length ? m(gl) / gl.length : 0;
       return [pct, `<div class="panel card g-card" data-go="goals"><h3>Goals &amp; QoL</h3>${ring(pct, "done", `${m(gl)} / ${gl.length} goals and QoL unlocks`)}
         ${[["Goals", m(gg), gg.length], ["QoL", m(gq), gq.length]].map(([t, d, n]) => `<div class="tier-line"><span class="tl-name">${t}</span><div class="sbar">${d ? `<div class="sb-done" style="flex:${d}"></div>` : ""}${n - d ? `<div style="flex:${n - d}"></div>` : ""}</div><span class="tl-n">${d}/${n}</span></div>`).join("")}</div>`]; })(),
-    [ca ? ca.pts / ca.max : -1, `<div class="panel card g-card" data-go="combat"><h3>Combat Achievements</h3>${ca ? `${ring(ca.pts / ca.max, "points", `${fmt(ca.pts)} points · tier: ${ca.cur || "none"}${ca.nxt ? ` · ${fmt(ca.need - ca.pts)} to ${ca.nxt}` : ""}`)}
+    [ca ? ca.pts / ca.max : -1, `<div class="panel card g-card" data-go="combat"><h3 title="Combat Achievements">Combat Ach.</h3>${ca ? `${ring(ca.pts / ca.max, "points", `${fmt(ca.pts)} points · tier: ${ca.cur || "none"}${ca.nxt ? ` · ${fmt(ca.need - ca.pts)} to ${ca.nxt}` : ""}`)}
       ${ca.per.map(([t, d, n]) => `<div class="tier-line"><span class="tl-name">${t === "Grandmaster" ? "GM" : t}</span><div class="sbar">${d ? `<div class="sb-done" style="flex:${d}"></div>` : ""}${n - d ? `<div style="flex:${n - d}"></div>` : ""}</div><span class="tl-n">${d}/${n}</span></div>`).join("")}` : `<div class="small muted">Needs the WikiSync plugin in RuneLite.</div>`}</div>`],
   ].sort((a, b) => b[0] - a[0]).map(c => c[1]);
   return `<div class="section-title">Your account at a glance <span class="small muted">(closest to done on the left)</span></div><div class="glance">
     ${cards.join("")}
-    <div class="panel card g-card" data-go="max"><h3>Max cape</h3>${ring(maxPct() / 100, "to max", `${SKILLS().filter(k => realLevel(k) >= 99).length} / ${SKILLS().length} skills at 99`)}</div>
+    <div class="panel card g-card" data-go="max"><h3>Max cape</h3>${ring(maxPct() / 100, "to max", `${fmt(SKILLS().reduce((a, k) => a + Math.max(0, xpFor(k, 99) - (XP[k] || 0)), 0))} xp to go`)}
+      ${tline("At 99", SKILLS().filter(k => realLevel(k) >= 99).length, SKILLS().length)}${tline("Total lvl", totalLevel(), 99 * SKILLS().length)}</div>
     <div class="panel card g-card g-wide" data-go="max"><h3>Every skill toward 99 <span class="small muted">(closest first, left to right)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div></div>
   </div>`;
 }

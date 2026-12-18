@@ -507,6 +507,9 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 .goal-done>summary,.tick-done>summary{cursor:pointer;font-weight:700;color:#1f5e12;margin-top:6px}
 .g-card .tier-line{grid-template-columns:1fr auto;gap:0 6px;font-size:12px;margin-bottom:3px}.g-card .tier-line .sbar{grid-column:1/-1;grid-row:2;height:10px;margin:1px 0 0}
 .sbar>div:not([class]){background:transparent}.xpbar>div{max-width:100%}
+.g-card{display:flex;flex-direction:column}.g-card h3{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:22px;line-height:22px}
+.g-card .ring-sub{min-height:2.8em;display:flex;align-items:flex-start;justify-content:center}
+.g-card .sbar:first-of-type{margin-top:0}
 .dtot{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
 .dbar-row{display:grid;grid-template-columns:150px 1fr 44px;gap:8px;align-items:center;margin:3px 0;font-size:13px}.dbar-pct{text-align:right;font-weight:700}
 .dbar{display:flex;gap:2px;height:20px}.dseg{position:relative;background:#cbb585;border:1px solid #94866d;border-radius:3px;overflow:hidden}
