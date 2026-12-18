@@ -797,7 +797,32 @@ function renderCombat() {
 /* ---- Goals & diaries ---- */
 const DIARY_AREAS = ["Ardougne", "Desert", "Falador", "Fremennik", "Kandarin", "Karamja", "Kourend & Kebos", "Lumbridge & Draynor", "Morytania", "Varrock", "Western Provinces", "Wilderness"];
 const TIERS = ["Easy", "Medium", "Hard", "Elite"];
-function diaryTaskDone(a, t, i) { const tk = S.imported?.diaries?.[a]?.[t]?.tasks; return tk ? !!tk[i] : null; }
+function diaryTaskDone(a, t, i) {
+  const k = `dtask:${a}:${t}:${i}`; if (S.reqDone[k] != null) return S.reqDone[k];
+  if (diaryDone(a, t)) return true;
+  const tk = S.imported?.diaries?.[a]?.[t]?.tasks; return tk ? !!tk[i] : false;
+}
+function diaryChecklist() {
+  if (!D.diaries) return "";
+  const sync = !!S.imported?.diaries;
+  S.diaryOpen = S.diaryOpen || {};
+  const taskLi = (a, t, x, i) => { const d = diaryTaskDone(a, t, i);
+    return `<li class="${d ? "dt-done" : ""}"><label><input type="checkbox" class="dtask" data-k="dtask:${a}:${t}:${i}" ${d ? "checked" : ""}> ${esc(x.task)}</label>
+      ${d ? "" : x.skills.map(r => chipSkill(r.skill, r.level, realLevel(r.skill), r.boostable ? "boost" : "")).join("") + x.quests.map(q => `<span class="chip ${questDone(q.name) || (q.started && questStarted(q.name)) ? "ok" : "need"}"><img src="${iconFile("Quest point icon.png")}">${q.started ? "Started: " : ""}${esc(q.name)}</span>`).join("")}</li>`; };
+  const areas = DIARY_AREAS.filter(a => D.diaries[a]).map(a => {
+    const tiers = TIERS.map(t => { const ts = D.diaries[a].tiers[t]?.tasks || []; const dn = ts.filter((x, i) => diaryTaskDone(a, t, i)).length; return { t, ts, dn }; });
+    const summary = tiers.map(({ t, ts, dn }) => `<span class="dsum ${dn === ts.length ? "good" : dn ? "" : "muted"}">${t} ${dn === ts.length ? "✔" : `${dn}/${ts.length}`}</span>`).join(" ");
+    const body = tiers.map(({ t, ts, dn }) => {
+      const left = ts.map((x, i) => [x, i]).filter(([x, i]) => !diaryTaskDone(a, t, i)), done = ts.map((x, i) => [x, i]).filter(([x, i]) => diaryTaskDone(a, t, i));
+      const rw = D.diaries[a].tiers[t]?.rewards || [];
+      return `<div class="dtier"><h4>${t} <span class="small muted">${dn} / ${ts.length} done${rw[0] ? ` · reward: ${esc(rw[0])}` : ""}</span></h4>
+        ${left.length ? `<ul class="diary-tasks">${left.map(([x, i]) => taskLi(a, t, x, i)).join("")}</ul>` : `<div class="small good">✔ Tier complete</div>`}
+        ${done.length && left.length ? `<details class="dt-donelist"><summary class="small">✔ Completed (${done.length})</summary><ul class="diary-tasks">${done.map(([x, i]) => taskLi(a, t, x, i)).join("")}</ul></details>` : ""}</div>`;
+    }).join("");
+    return `<details class="diary-area" data-a="${esc(a)}" ${S.diaryOpen[a] ? "open" : ""}><summary><b>${esc(a)}</b> ${summary}</summary>${body}<a class="small" href="${D.diaries[a].wiki}" target="_blank" rel="noopener">${esc(a)} Diary on the wiki ↗</a></details>`;
+  }).join("");
+  return `<div class="panel card" id="diary-checklist"><h3>Diary task checklist</h3><div class="small muted">${sync ? `Every task in every diary, ticked from WikiSync (${esc(niceDate(S.imported.syncAt))}). Tasks left are listed first; finished ones fold away. Ticking a box overrides WikiSync.` : "No WikiSync data for this account, so tick tasks as you do them (or turn on WikiSync in RuneLite and press Refresh stats)."}</div>${areas}</div>`;
+}
 function diaryNextPanel() {
   if (!D.diaries) return "";
   const cards = DIARY_AREAS.map(a => {
@@ -843,6 +868,7 @@ function renderGoals() {
   const synced = !!S.imported?.diaries;
   $("#view").innerHTML = `<div class="panel card"><h3>Achievement diaries</h3><div class="small muted">${synced ? `From WikiSync (${esc(niceDate(S.imported.syncAt))}). Ticking a box overrides it.` : "No WikiSync data for this account, so tick the tiers you've finished."}</div>
       <table><tr><th>Area</th>${TIERS.map(t => `<th>${t}</th>`).join("")}</tr>${DIARY_AREAS.map(a => `<tr><td>${wikiLink(a + " Diary", a)}</td>${TIERS.map(t => `<td><label><input type="checkbox" class="diary" data-k="diary:${a}:${t}" ${diaryDone(a, t) ? "checked" : ""}></label>${S.imported?.diaries?.[a]?.[t] && !S.imported.diaries[a][t].complete ? ` <span class="small muted">${S.imported.diaries[a][t].tasks.filter(Boolean).length}/${S.imported.diaries[a][t].tasks.length}</span>` : ""}</td>`).join("")}</tr>`).join("")}</table></div>
+    ${diaryChecklist()}
     ${diaryNextPanel()}
     <div class="grid2"><div class="panel card"><h3>Goals</h3><div class="small muted">Goals are placed on the quest route right after the last quest they need. Untick to hide one, or move it to another phase.</div>
       <table>${gs.map(g => `<tr><td><input type="checkbox" class="genable" data-g="${g.id}" ${!S.goalsDisabled[g.id] ? "checked" : ""}></td>
@@ -852,6 +878,8 @@ function renderGoals() {
     <div><div class="panel card"><h3>Add a goal from a wiki page</h3><div class="small muted">Any OSRS Wiki page. A quest becomes a quest goal; anything else becomes a step you tick yourself.</div>
       <div class="toolbar" style="margin-top:6px"><input id="cg-page" placeholder="e.g. Elite void"><label class="small">Phase <select id="cg-phase">${[1, 2, 3, 4].map(p => `<option value="${p}">${esc(PHASES[p])}</option>`).join("")}</select></label><button class="btn gold" id="cg-add">Add</button><span id="cg-msg" class="small"></span></div>
       <h3 style="margin-top:10px">Add a custom checkpoint</h3><div class="toolbar"><input id="cc-title" placeholder="Title"><input id="cc-skills" placeholder="Skills e.g. Slayer 85, Agility 70" style="width:220px"><label class="small">Phase <select id="cc-phase">${[1, 2, 3, 4].map(p => `<option value="${p}">${esc(PHASES[p])}</option>`).join("")}</select></label><button class="btn" id="cc-add">Add</button></div></div></div></div>`;
+  $$(".dtask").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
+  $$(".diary-area").forEach(d => d.ontoggle = () => { S.diaryOpen = S.diaryOpen || {}; S.diaryOpen[d.dataset.a] = d.open; save(); });
   $$(".diary").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
   $$(".genable").forEach(c => c.onchange = () => { S.goalsDisabled[c.dataset.g] = !c.checked; save(); refresh(); });
   $$(".gphase").forEach(c => c.onchange = () => { S.goalPhase[c.dataset.g] = +c.value; save(); refresh(); });

@@ -490,6 +490,8 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 .gains-list{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px}.gain{white-space:nowrap}
 .share-link{display:inline-block;margin-top:4px;color:#90c040}
 .diary-next{border-top:1px solid #c7ad7a;padding:6px 0}.diary-next>summary{cursor:pointer}.diary-tasks{margin:6px 0;padding-left:18px}.diary-tasks li{margin:3px 0}.diary-tasks .chip{margin-left:4px}
+.diary-area{border-top:1px solid #c7ad7a;padding:6px 0}.diary-area>summary{cursor:pointer}.dsum{font-size:12px;margin-left:8px;white-space:nowrap}
+.dtier{margin:6px 0 6px 16px}.dtier .diary-tasks{list-style:none;padding-left:4px}.dtier h4{margin:6px 0 2px}.dt-done label{color:#5b6b4a;text-decoration:line-through;text-decoration-color:rgba(0,0,0,.25)}.dt-donelist{margin-left:18px}
 .done-group>summary{cursor:pointer;padding:8px 12px;font-weight:700;color:#1f5e12;background:#d3ebc4;border-bottom:1px solid #b9ab90}.done-group:not([open])>summary{border-bottom:0}
 .theme-osrs .row.info-row{background:#e9dfc6;border-left-color:#8d8987;font-size:13px}
 .theme-osrs .infobox{background:#000;border:1px solid #555;color:#fff}
