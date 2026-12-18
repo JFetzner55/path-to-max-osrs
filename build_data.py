@@ -113,7 +113,7 @@ def main():
     skills = build_quests.SKILLS
     icons = [f"{s} icon.png" for s in skills] + ["Quest point icon.png", "Ironman chat badge.png",
              "Hardcore ironman chat badge.png", "Ultimate ironman chat badge.png", "Group ironman chat badge.png",
-             "Max cape.png", "Quest point cape.png", "Achievement diary cape.png", "Combat icon.png", "Collection log.png"]
+             "Max cape.png", "Quest start icon.png", "Antique lamp.png", "Quest point cape.png", "Achievement diary cape.png", "Combat icon.png", "Collection log.png"]
     icons += [p["icon"] if p.get("icon") else f"{n}.png" for n, p in prices.items()]
     fetch_icons(icons)
     save("quests.json", {"quests": quests, "route": route})

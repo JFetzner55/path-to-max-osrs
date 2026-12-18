@@ -408,8 +408,10 @@ function renderRoute() {
     <label title="Which version of the wiki's Optimal quest guide to follow">Guide <select id="guide-pick"><option value="auto" ${S.guideChoice === "auto" || !S.guideChoice ? "selected" : ""}>Match my account (${isIron() ? "Ironman" : "regular"})</option><option value="regular" ${S.guideChoice === "regular" ? "selected" : ""}>Optimal quest guide</option><option value="ironman" ${S.guideChoice === "ironman" ? "selected" : ""}>Optimal quest guide / Ironman</option></select></label>
     <a href="${wurl(gk === "ironman" ? "Optimal quest guide/Ironman" : "Optimal quest guide")}" target="_blank" rel="noopener" class="small">Open the guide on the wiki ↗</a>
     <label class="small" title="Only show steps you can do right now: every quest and level requirement met"><input type="checkbox" id="can-start" ${S.canStart ? "checked" : ""}> Can start now</label>
+    <label class="small" title="Only show steps the site can't detect, so you tick them yourself"><input type="checkbox" id="tick-only" ${S.tickOnly ? "checked" : ""}> ✋ Tick off yourself</label>
     <a href="#" id="phases-all" class="small">Expand all</a> · <a href="#" id="phases-none" class="small">Collapse all</a>
-    <span class="muted small">Red = can't start yet · Yellow = ready · Green = done. Click a name for details.</span></div>`;
+    <span class="muted small">Red = can't start yet · Yellow = ready · Green = done. Click a name for details.</span></div>
+    <div class="toolbar small tags-legend">Tags: <span class="tag sync">synced</span> from WikiSync · <span class="tag auto">auto</span> worked out from your data · <span class="tag manual-done">ticked by you</span> · <span class="tag manual">✋ tick yourself</span> the site can't see it · <span class="tag qol">QoL</span> notable unlock · <span class="tag prog">started</span> quest in progress · <img src="${iconFile("Antique lamp.png")}" class="lamp-i" alt=""> XP lamp tip</div>`;
   html += questChecklist();
   const nextStep = ROUTE.steps.find(x => x.status !== "green" && x.kind !== "info");
   if (nextStep) html += `<div class="next-bar"><span class="nb-text"><span class="eyebrow">Next step · phase ${nextStep.phase}</span><b>${esc(stepTitle(nextStep))}</b></span><a href="#" class="btn gold nb-go" id="next-go">Go ↓</a></div>`;
@@ -431,8 +433,11 @@ function renderRoute() {
         return `<tr><td>${sIcon(t.skill)}${t.skill}</td><td>${t.from} → ${t.to}</td><td class="num good">${fmt(t.quest)} xp</td><td class="num">${fmt(t.xp)} xp</td><td><a href="#" class="train-link" data-skill="${t.skill}" data-to="${t.to}" data-from="${t.first}">${esc(h.method)}</a></td></tr>`; }).join("") + `</table></details>`;
     const doneSt = st.filter(x => x.status === "green"), todoSt = st.filter(x => x.status !== "green");
     const head = `<div class="row row-head"><span>✓</span><span>Step</span><span>Notes (while you're here)</span><span>Levels after</span></div>`;
-    const todoShown = S.canStart ? todoSt.filter(x => x.status === "yellow" && !x.train.length && x.kind !== "info") : todoSt, nTodo = todoSt.length;
-    html += todoSt.length ? `<details class="panel quest-table todo-group" data-p="${p}" ${S.todoClosed?.[p] ? "" : "open"}><summary>To do in this phase (${nTodo})${S.canStart ? ` <span class="small muted">· showing the ${todoShown.length} you can start now</span>` : ""}</summary>${head}${todoShown.slice(0, S.routeAll?.[p] ? 1e9 : STEPS_SHOWN).map(x => trainRows(x) + rowHtml(x)).join("") + (todoShown.length > STEPS_SHOWN && !S.routeAll?.[p] ? `<button class="btn ip-more" data-p="${p}">Show the other ${todoShown.length - STEPS_SHOWN} steps in this phase</button>` : "") || `<div class="row"><span></span><div class="span2 muted">Nothing here you can start right now. Untick "Can start now" to see what's blocking.</div></div>`}</details>` : `<div class="panel card good">Everything in this phase is done.</div>`;
+    const needsTick = x => (x.kind === "act" && !DIARY_RE.test(x.row.label)) || (x.kind === "goal" && manualTodo(goalById(x.id)).length > 0);
+    let todoShown = S.canStart ? todoSt.filter(x => x.status === "yellow" && !x.train.length && x.kind !== "info") : todoSt;
+    if (S.tickOnly) todoShown = todoShown.filter(needsTick);
+    const nTodo = todoSt.length;
+    html += todoSt.length ? `<details class="panel quest-table todo-group" data-p="${p}" ${S.todoClosed?.[p] ? "" : "open"}><summary>To do in this phase (${nTodo})${S.canStart || S.tickOnly ? ` <span class="small muted">· showing ${todoShown.length}${S.canStart ? " you can start now" : ""}${S.tickOnly ? " to tick yourself" : ""}</span>` : ""}</summary>${head}${todoShown.slice(0, S.routeAll?.[p] ? 1e9 : STEPS_SHOWN).map(x => trainRows(x) + rowHtml(x)).join("") + (todoShown.length > STEPS_SHOWN && !S.routeAll?.[p] ? `<button class="btn ip-more" data-p="${p}">Show the other ${todoShown.length - STEPS_SHOWN} steps in this phase</button>` : "") || `<div class="row"><span></span><div class="span2 muted">Nothing here matches the filters above. Untick them to see every step.</div></div>`}</details>` : `<div class="panel card good">Everything in this phase is done.</div>`;
     if (doneSt.length) html += `<details class="panel quest-table done-group" data-p="${p}" ${S.doneOpen?.[p] ? "open" : ""}><summary>✔ Completed in this phase (${doneSt.length}) <span class="small muted">click to show</span></summary>${head}${doneSt.map(x => rowHtml(x)).join("")}</details>`;
   }
   $("#view").innerHTML = html;
@@ -457,6 +462,9 @@ function trainRows(s) {
 }
 function notesHtml(t) {
   if (!t) return `<div class="rnotes"></div>`;
+  const lampLine = String(t).split(/\n+/).find(l => /\blamps?\b/i.test(l) && /\buse\b/i.test(l));
+  const lamp = lampLine ? `<div class="lamp-tip"><img src="${iconFile("Antique lamp.png")}" class="lamp-i" alt="">This quest rewards XP lamps: ${esc(lampLine.replace(/^[•*]\s*/, "").replace(/\.$/, ""))}.</div>` : "";
+  if (lamp && String(t).trim() === lampLine.trim()) return `<div class="rnotes">${lamp}</div>`;
   let html = "", inList = false;
   for (const l of String(t).split(/\n+/).map(x => x.trim()).filter(Boolean)) {
     const li = /^[•*]/.test(l);
@@ -465,7 +473,7 @@ function notesHtml(t) {
     html += li ? `<li>${esc(l.replace(/^[•*]\s*/, ""))}</li>` : `<p>${esc(l)}</p>`;
   }
   html += inList ? "</ul>" : "";
-  return String(t).length > 320 ? `<div class="rnotes long"><div class="nb">${html}</div><a href="#" class="notes-more">Show all notes ▾</a></div>` : `<div class="rnotes">${html}</div>`;
+  return String(t).length > 320 ? `<div class="rnotes long">${lamp}<div class="nb">${html}</div><a href="#" class="notes-more">Show all notes ▾</a></div>` : `<div class="rnotes">${lamp}${html}</div>`;
 }
 function afterHtml(s) { return s.after.map(([k, l]) => `<span class="after-i" title="${k} will be ${l} after this step">${sIcon(k)}${k} ${l}</span>`).join(" "); }
 function rowHtml(s) {
@@ -481,7 +489,7 @@ function rowHtml(s) {
     const qol = (q.unlocks || []).filter(u => u.qol);
     return `<div class="row status-${s.status} ${open}" data-key="${esc(key)}">
       <input type="checkbox" class="qdone" data-q="${esc(s.name)}" ${s.status === "green" ? "checked" : ""} title="Mark done">
-      <div><span class="qname toggle">${esc(s.name.replace(/^Recipe for Disaster\//, "RFD: "))}</span><a class="qlink" href="${q.quick_guide}" target="_blank" rel="noopener">Guide ↗</a><a class="qlink" href="${q.wiki}" target="_blank" rel="noopener">Wiki ↗</a>${whyDone(s.name)}${s.started ? `<span class="tag prog">started</span>` : ""}${qol.length ? `<span class="tag qol" title="${esc(qol.map(u => u.text).join(" · "))}">QoL</span>` : ""} <span class="small muted">${esc(q.difficulty || "")}${q.type !== "quest" ? " · " + q.type : ""}${s.extra ? " · not in the guide" : ""}</span>
+      <div><img src="${iconFile("Quest start icon.png")}" class="qstart-i" alt="" title="Quest"><span class="qname toggle">${esc(s.name.replace(/^Recipe for Disaster\//, "RFD: "))}</span><a class="qlink" href="${q.quick_guide}" target="_blank" rel="noopener">Guide ↗</a><a class="qlink" href="${q.wiki}" target="_blank" rel="noopener">Wiki ↗</a>${whyDone(s.name)}${s.started ? `<span class="tag prog">started</span>` : ""}${qol.length ? `<span class="tag qol" title="${esc(qol.map(u => u.text).join(" · "))}">QoL</span>` : ""} <span class="small muted">${esc(q.difficulty || "")}${q.type !== "quest" ? " · " + q.type : ""}${s.extra ? " · not in the guide" : ""}</span>
         <img class="icon" src="${iconFile("Quest point icon.png")}" style="width:14px;height:14px;margin-left:6px">${q.qp}
         <div class="chips">${chips}</div></div>
       ${notesHtml(r.note)}
@@ -558,6 +566,7 @@ function bindRoute() {
   $$(".reqdone").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
   $$(".mark-tree").forEach(a => a.onclick = e => { e.preventDefault(); markTree(a.dataset.q); });
   $$(".mark-upto").forEach(a => a.onclick = e => { e.preventDefault(); if (confirm("Tick every quest and step up to and including this one?")) markUpTo(+a.dataset.i); });
+  if ($("#tick-only")) $("#tick-only").onchange = e => { S.tickOnly = e.target.checked; save(); renderRoute(); };
   if ($("#can-start")) $("#can-start").onchange = e => { S.canStart = e.target.checked; save(); renderRoute(); };
   $$(".todo-group").forEach(d => d.ontoggle = () => { S.todoClosed = S.todoClosed || {}; S.todoClosed[d.dataset.p] = !d.open; save(); });
   $$(".done-group").forEach(d => d.ontoggle = () => { S.doneOpen = S.doneOpen || {}; S.doneOpen[d.dataset.p] = d.open; save(); });
