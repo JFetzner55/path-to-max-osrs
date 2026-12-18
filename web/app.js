@@ -376,7 +376,7 @@ function renderSkills() {
     const l = realLevel(s);
     const cls = S.manualXp[s] != null && S.manualXp[s] !== "" ? "manual" : S.imported?.unranked?.includes(s) && S.imported?.xp?.[s] == null ? "unranked" : "";
     return `<div class="skill ${cls}" data-skill="${s}">${sIcon(s)}<span class="lvl ${l >= 99 ? "max" : ""}">${l}</span></div>`;
-  }).join("") + `<div class="skill total">Total ${totalLevel()} · QP ${qpNow()}</div>`;
+  }).join("") + `<div class="skill total">Total ${totalLevel()} · Combat ${combatLevel()} · QP ${qpNow()}</div>`;
   const I = S.imported || {}, acts = I.activities || {};
   $(".infobox-head").innerHTML = "";
   const kc = Object.entries(acts).filter(([k]) => !/^(Clue|League|Deadman|Bounty|LMS|PvP|Soul Wars|Colosseum Glory|Grid|Collections)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 6);
