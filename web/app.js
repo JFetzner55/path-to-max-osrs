@@ -1035,11 +1035,37 @@ function owned(name) {
   return k ? OWN[k] : null;
 }
 const sameName = (a, b) => String(a).toLowerCase().replace(/[\s_\-]+/g, " ").trim() === String(b).toLowerCase().replace(/[\s_\-]+/g, " ").trim();
-async function syncGroupiron(quiet) {
-  const g = S.groupiron; if (!g?.group || !g?.token || !S.rsn) return;
+const GI_BASE = "https://groupiron.men";
+const giPairs = a => { const out = []; for (let i = 0; i + 1 < (a || []).length; i += 2) if (a[i] > 0 && a[i + 1] > 0) out.push([a[i], a[i + 1]]); return out; };
+function giShape(members) {
+  const out = { members: [], shared: [] };
+  for (const m of members || []) {
+    if (m.shared_bank) out.shared = giPairs(m.shared_bank);
+    if (m.name === "@SHARED") continue;
+    out.members.push({ name: m.name, updated: m.last_updated, bank: giPairs(m.bank), inventory: giPairs(m.inventory), equipment: giPairs(m.equipment), seed_vault: giPairs(m.seed_vault), rune_pouch: giPairs(m.rune_pouch) });
+  }
+  return out;
+}
+const GI_BAD = "groupiron.men says that group name and token don't match. Both must be exactly as in the Group Ironmen Tracker plugin settings, including capital letters and spaces.";
+// Ask groupiron.men straight from the browser (its API allows this, and it's how its own site works); if the browser
+// can't reach it, go through this site's server instead. Either way the token goes only to groupiron.men.
+async function fetchGroupiron(g) {
+  let direct = "";
+  try {
+    const r = await fetch(`${GI_BASE}/api/group/${encodeURIComponent(g.group)}/get-group-data?from_time=1970-01-01T00:00:00.000Z`, { headers: { Authorization: g.token } });
+    if (r.ok) return giShape(await r.json());
+    if (r.status === 401 || r.status === 404) return { error: GI_BAD };
+    direct = `HTTP ${r.status}`;
+  } catch (e) { direct = "blocked by the browser"; }
   const r = await fetch("/api/groupiron", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ group: g.group, token: g.token }) })
     .then(r => r.json()).catch(() => ({ error: "Couldn't reach the site's server." }));
-  if (r.error) { if (!quiet) toast(r.error, true); return; }
+  if (r.error && direct) r.error += ` (Asking from your browser: ${direct}.)`;
+  return r;
+}
+async function syncGroupiron(quiet) {
+  const g = S.groupiron; if (!g?.group || !g?.token || !S.rsn) return;
+  const r = await fetchGroupiron(g);
+  if (r.error) { if (!quiet) toast(r.error, true); if (TAB === "bank") { const el = $("#gi-error"); if (el) el.textContent = r.error; } return; }
   await loadItems();
   g.members = r.members.map(m => m.name); save();
   const m = r.members.find(x => sameName(x.name, S.rsn));
@@ -1078,6 +1104,7 @@ function renderBank() {
       <div class="bank-form"><label class="small">Group name<input id="gi-group" value="${esc(g.group || "")}" autocomplete="off" spellcheck="false"></label>
       <label class="small">Group token<input id="gi-token" type="password" value="${esc(g.token || "")}" autocomplete="off" placeholder="${g.token ? "saved" : ""}"></label></div>
       <div class="toolbar"><button class="btn gold" id="gi-sync">${g.group ? "Sync now" : "Save and sync"}</button>${g.group ? ` <button class="btn" id="gi-forget">Forget group</button>` : ""}</div>
+      <div id="gi-error" class="small warn"></div>
       ${g.members ? `<div class="small ${inGroup ? "muted" : "warn"}">Members of ${esc(g.group)}: ${g.members.map(esc).join(", ") || "none"}.${inGroup ? " This account syncs every time you load it." : ` ${esc(S.rsn)} isn't one of them; add it on groupiron.men if you want it synced.`}</div>` : ""}</div>
     <div class="panel card"><h3>Paste from Bank Memory</h3>
       <div class="small muted">Works for any account. In RuneLite, open the <a href="https://runelite.net/plugin-hub/show/bank-memory" target="_blank" rel="noopener">Bank Memory</a> side panel, right-click this account's current bank, choose <b>Copy item data to clipboard</b>, then paste it here.</div>
@@ -1091,7 +1118,8 @@ function renderBank() {
     if (!group || !token) return toast("Enter the group name and token from groupiron.men.", true);
     S.groupiron = { group, token, members: S.groupiron?.group === group ? S.groupiron.members : null }; save();
     $("#gi-sync").disabled = true; $("#gi-sync").textContent = "Syncing…";
-    await syncGroupiron(false); if (TAB === "bank") refresh();
+    await syncGroupiron(false);
+    const err = $("#gi-error")?.textContent; if (TAB === "bank") { refresh(); if (err && $("#gi-error")) $("#gi-error").textContent = err; }
   };
   const gf = $("#gi-forget"); if (gf) gf.onclick = () => { if (confirm("Forget the groupiron.men group name and token in this browser?")) { S.groupiron = null; save(); refresh(); } };
   $("#bm-use").onclick = () => {
