@@ -31,7 +31,7 @@ function load() { try { S = Object.assign(defaults(), JSON.parse(localStorage.ge
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
 // Progress that belongs to one account; kept per name so several people (or alts) can use the same browser.
 const PER_PLAYER = ["imported", "manualXp", "manualQuests", "actDone", "goalsDone", "reqDone", "mainStyle", "target", "gim", "guideChoice",
-  "goalsDisabled", "goalPhase", "customGoals", "trainSkill", "trainFrom", "trainTo", "phaseOpen", "playMode", "baseline", "canStart", "bank"];
+  "goalsDisabled", "goalPhase", "customGoals", "trainSkill", "trainFrom", "trainTo", "phaseOpen", "playMode", "baseline", "canStart", "snapshots", "bank"];
 function switchPlayer(newRsn) {
   const old = (S.rsn || "").trim(), nu = (newRsn || "").trim();
   if (old.toLowerCase() === nu.toLowerCase()) { S.rsn = nu; return; }
@@ -150,6 +150,9 @@ async function importPlayer(force) {
       syncQuests: ws?.quests || null, diaries: ws?.achievement_diaries || null, syncAt: ws?.timestamp || null,
       ca: ws?.combat_achievements ?? null, caIds: ws?.ca_ids || null, clog: ws?.collectionLogItemCount ?? null, sources: r.sources };
     save(); st.textContent = `Updated ${niceDate(r.fetched_at)}`; busy(false);
+    if (hsOk) { const tot = SKILLS().reduce((a, k) => a + (xp[k] || 0), 0), now = Date.now(), sn = (S.snapshots || []).filter(p => p.xp <= tot);
+      if (sn.length && now - sn[sn.length - 1].t < 36e5) sn.pop(); sn.push({ t: now, xp: tot });
+      const day = 864e5, seen = new Set(); S.snapshots = sn.filter(p => { if (now - p.t < 14 * day) return true; const d = Math.floor(p.t / day); if (seen.has(d)) return false; seen.add(d); return now - p.t < 366 * day; }); }
     refresh(); if (!S.baseline) { S.baseline = snapshot(); save(); } if (hsOk) toast(`Loaded ${typed}${ws ? " (with WikiSync quests and diaries)" : ""}.`);
     if (S.groupiron?.group) syncGroupiron(true);
   } catch (e) { console.error(e); st.textContent = ""; busy(false); $("#rsn").value = S.rsn || ""; toast("Couldn't reach the hiscores right now. Try again in a minute.", true); }
@@ -798,7 +801,7 @@ function renderCombat() {
   const acts = S.imported?.activities || {};
   const bosses = Object.entries(acts).filter(([k]) => !/^(Clue|League|Deadman|Bounty|LMS|PvP|Soul Wars|Colosseum Glory|Grid|Collections|Rifts)/.test(k)).sort((a, b) => b[1] - a[1]);
   const clues = Object.entries(acts).filter(([k]) => /^Clue/.test(k));
-  $("#view").innerHTML = `<div class="toolbar"><span>Main style: <b>${style}</b> (change it in the sidebar). ${STYLE_SKILLS[style].join(" & ")} level used: ${lvl}.</span></div>
+  $("#view").innerHTML = `<div class="toolbar"><label>Main combat style <select id="main-style">${Object.keys(STYLE_SKILLS).map(k => `<option ${k === style ? "selected" : ""}>${k}</option>`).join("")}</select></label><span>${STYLE_SKILLS[style].join(" & ")} level used: <b>${lvl}</b></span></div>
     <div class="panel card">${COMBAT_SKILLS.map(s => `<span class="chip ok">${sIcon(s)}${realLevel(s)} ${s}</span>`).join(" ")}</div>
     <div class="grid2"><div class="panel card"><h3>Your gear tier now (level ${cur?.level ?? "–"})</h3>${list(cur)}</div>
       <div class="panel card"><h3>Next upgrade ${nxt ? `at level ${nxt.level}` : ""}</h3>${nxt ? list(nxt) : "<p>You're at the top of this ladder.</p>"}</div></div>
@@ -961,9 +964,50 @@ function glancePanel() {
     ${cards.join("")}
     <div class="panel card g-card" data-go="max"><h3>Max cape</h3>${ring(maxPct() / 100, "to max", `${fmt(SKILLS().reduce((a, k) => a + Math.max(0, xpFor(k, 99) - (XP[k] || 0)), 0))} xp to go`)}
       ${tline("At 99", SKILLS().filter(k => realLevel(k) >= 99).length, SKILLS().length)}${tline("Total lvl", totalLevel(), 99 * SKILLS().length)}</div>
-    <div class="panel card g-card g-wide" data-go="max"><h3>Every skill toward 99 <span class="small muted">(closest first, left to right)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div></div>
+  </div><div class="glance-row2">
+    <div class="panel card g-card" data-go="max"><h3>Every skill toward 99 <span class="small muted">(closest first, left to right)</span></h3><div class="skillbars">${sk.map(([k, p]) => `<div class="skb" title="${k}: level ${realLevel(k)}, ${(p * 100).toFixed(1)}% of the XP for 99">${sIcon(k)}<div class="skb-bar"><div style="width:${(p * 100).toFixed(1)}%" class="${p >= 1 ? "max" : ""}"></div></div><span>${realLevel(k)}</span></div>`).join("")}</div></div>
+    ${xpCard()}
   </div>`;
 }
+/* ---- XP gained chart: Wise Old Man history (read only) plus the points this browser saved ---- */
+const WOM = {};
+function womLoad(name) {
+  const k = name.toLowerCase(); if (WOM[k]) return;
+  WOM[k] = { loading: true, pts: [] };
+  fetch(`https://api.wiseoldman.net/v2/players/${encodeURIComponent(name)}/snapshots/timeline?metric=overall&period=year`)
+    .then(r => r.ok ? r.json() : []).then(j => { WOM[k] = { pts: (Array.isArray(j) ? j : []).map(p => ({ t: Date.parse(p.date), xp: p.value })).filter(p => p.xp > 0) }; })
+    .catch(() => { WOM[k] = { pts: [] }; })
+    .then(() => { if (TAB === "home" && (S.rsn || "").toLowerCase() === k) { const c = $("#xp-card"); if (c) { c.outerHTML = xpCard(); bindXpCard(); } } });
+}
+function xpCard() {
+  if (!S.rsn || !S.imported) return "";
+  womLoad(S.rsn);
+  const days = S.xpDays || 30, now = Date.now(), from = now - days * 864e5;
+  const total = SKILLS().reduce((a, k) => a + (XP[k] || 0), 0);
+  const w = WOM[S.rsn.toLowerCase()] || { pts: [] };
+  const pts = [...w.pts, ...(S.snapshots || []), { t: now, xp: total }].filter(p => p.t >= from - 864e5).sort((a, b) => a.t - b.t);
+  // start value: the last point at or before the window start, else the first point inside it
+  const before = [...w.pts, ...(S.snapshots || [])].filter(p => p.t <= from).sort((a, b) => b.t - a.t)[0];
+  const startXp = before ? before.xp : pts[0]?.xp ?? total;
+  const series = [{ t: from, xp: startXp }, ...pts.filter(p => p.t > from)].map(p => ({ t: p.t, g: Math.max(0, p.xp - startXp) }));
+  const gained = Math.max(0, total - startXp), maxG = Math.max(1, ...series.map(p => p.g));
+  const W = 320, H = 150, L = 6, R = 6, T = 8, B = 18;
+  const x = t => L + (W - L - R) * (t - from) / (now - from), y = g => T + (H - T - B) * (1 - g / maxG);
+  const line = series.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.g).toFixed(1)}`).join("");
+  const area = line + `L${x(series[series.length - 1].t).toFixed(1)},${y(0)}L${x(series[0].t).toFixed(1)},${y(0)}Z`;
+  const enough = series.length > 2 || gained > 0;
+  const src = w.loading ? "loading Wise Old Man history…" : w.pts.length ? "history from Wise Old Man, plus your refreshes" : "from your refreshes on this browser (track the name on Wise Old Man for older history)";
+  return `<div class="panel card" id="xp-card"><h3>XP gained</h3>
+    <div class="xp-days">${[7, 30, 90].map(d => `<button class="btn small ${d === days ? "active" : ""}" data-days="${d}">${d} days</button>`).join("")}</div>
+    <div class="xp-total"><b class="good">+${fmt(gained)}</b> <span class="small muted">xp in the last ${days} days</span></div>
+    ${enough ? `<svg class="xp-svg" viewBox="0 0 ${W} ${H}"><line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" class="xp-axis"/><line x1="${L}" x2="${W - R}" y1="${y(maxG)}" y2="${y(maxG)}" class="xp-grid"/>
+      <path d="${area}" class="xp-area"/><path d="${line}" class="xp-line"/>
+      ${series.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.g).toFixed(1)}" r="2.6" class="xp-dot"><title>${new Date(p.t).toLocaleDateString()} · +${fmt(p.g)} xp</title></circle>`).join("")}
+      <text x="${L}" y="${H - 4}" class="xp-lbl">${new Date(from).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</text><text x="${W - R}" y="${H - 4}" text-anchor="end" class="xp-lbl">today</text><text x="${W - R}" y="${y(maxG) - 2}" text-anchor="end" class="xp-lbl">+${fmt(maxG)}</text></svg>`
+      : `<div class="small muted" style="padding:30px 0;text-align:center">Not enough history yet. Each refresh adds a point.</div>`}
+    <div class="small muted">${src}</div></div>`;
+}
+function bindXpCard() { $$("#xp-card [data-days]").forEach(b => b.onclick = e => { e.stopPropagation(); S.xpDays = +b.dataset.days; save(); const c = $("#xp-card"); c.outerHTML = xpCard(); bindXpCard(); }); }
 function caPanel() {
   const C = D.ca; if (!C) return "";
   const ids = S.imported?.caIds;
@@ -1210,13 +1254,13 @@ function refresh() {
   $(".content-grid").classList.toggle("wide", WIDE.has(TAB)); fillAccounts();
   const t = accountType();
   $(".infobox-title").innerHTML = S.rsn ? `${accountBadge(true)}${esc(S.rsn)}${S.target && goalById(S.target) ? `<div class="acct-target">🎯 Aiming for: <b>${esc(goalById(S.target).title)}</b></div>` : ""}<div class="acct-type">${esc(ACCOUNT_TYPES[t][0])} account · ${S.gim ? "group ironman set by you" : "from hiscores"}${hasSync() ? " · WikiSync ✔" : ""}</div><a href="#" class="share-link small" onclick="copyShare();return false" title="Copy a link that opens this account">🔗 Copy share link</a>` : "No player loaded";
-  $("#main-style").value = STYLE_SKILLS[S.mainStyle] ? S.mainStyle : "Melee";
   $("#gim").checked = !!S.gim;
   document.title = PAGES[TAB] + " · Path to Max OSRS";
   document.body.classList.toggle("no-rsn", !S.rsn);
   if (!S.rsn) { $("#page-title").textContent = "Welcome"; $("#crumbs").textContent = "Start here"; $(".content-grid").classList.add("wide"); return renderWelcome(); }
   ({ home: renderHome, route: renderRoute, training: renderTraining, combat: renderCombat, max: renderMax, goals: renderGoals, bank: renderBank, settings: renderSettings })[TAB]();
   if (TAB !== "route") tabLinks($("#view"));
+  const ms = $("#main-style"); if (ms) ms.onchange = e => { S.mainStyle = e.target.value; save(); refresh(); };
 }
 
 /* ---------------- welcome and dashboard ---------------- */
@@ -1341,6 +1385,7 @@ function renderHome() {
     <div class="grid2"><div><div class="section-title">Coming up</div><div class="panel next-list">${upcoming || `<div class="nl muted">Nothing left.</div>`}</div></div>
       <div><div class="section-title">✋ Tick these off yourself <span class="small muted">(${ticks.length})</span></div><div class="panel next-list manual-list"><div class="nl small muted">Things no API shares (items, minigames, some kills). Tick each one once it's done.</div>${tickList || `<div class="nl muted">Nothing to tick right now.</div>`}${ticks.length > 10 ? `<div class="nl small muted">…and ${ticks.length - 10} more further along.</div>` : ""}${tickedHtml}</div></div></div>`;
   $$("#view .reqdone").forEach(c => c.onchange = () => { S.reqDone[c.dataset.k] = c.checked; save(); refresh(); });
+  bindXpCard();
   $$(".g-card").forEach(c => c.onclick = e => { if (e.target.closest("a,summary,details")) return; showTab(c.dataset.go); });
   $$(".mode-switch button").forEach(b => b.onclick = () => { S.playMode = b.dataset.mode; save(); renderHome(); });
   const tp = $("#target-pick"); if (tp) tp.onchange = e => { S.target = e.target.value || null; save(); refresh(); };
@@ -1398,7 +1443,6 @@ async function init() {
   for (const n of ["diaries", "ca"]) D[n] = await fetch(`/data/${n}.json`).then(r => r.ok ? r.json() : null).catch(() => null);
   GUIDES = D.guides;
   $("#rsn").value = S.rsn;
-  $("#main-style").onchange = e => { S.mainStyle = e.target.value; save(); refresh(); };
   $("#gim").onchange = e => { S.gim = e.target.checked; save(); refresh(); toast(S.gim ? "Group ironman: the route now follows the Ironman quest guide." : "Standard account."); };
   $("#btn-import").onclick = () => { if (!S.rsn && !$("#rsn").value.trim()) return toast("Type an Old School name first, then press Enter or Load."); if (S.rsn && !$("#rsn").value.trim()) $("#rsn").value = S.rsn; importPlayer(true); };
   $("#rsn").onkeydown = e => { if (e.key === "Enter") importPlayer(true); };
