@@ -141,7 +141,11 @@ def groupiron(group, token):
         with urllib.request.urlopen(req, timeout=30) as r:
             members = json.loads(r.read())
     except urllib.error.HTTPError as e:
-        return {"error": "groupiron.men didn't accept that group name and token." if e.code in (401, 403, 404) else f"groupiron.men answered HTTP {e.code}."}
+        if e.code in (401, 404):
+            return {"error": "groupiron.men says that group name and token don't match. Both must be exactly as in the Group Ironmen "
+                             "Tracker plugin settings, including capital letters and spaces."}
+        detail = e.read()[:200].decode("utf-8", "replace").strip()
+        return {"error": f"groupiron.men refused the site's server (HTTP {e.code}{': ' + detail if detail and '<' not in detail else ''})."}
     except Exception as e:
         return {"error": f"Couldn't reach groupiron.men ({e.__class__.__name__}). Try again in a minute."}
     out = {"members": [], "shared": []}
