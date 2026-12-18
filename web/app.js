@@ -827,6 +827,7 @@ function diaryTaskDone(a, t, i) {
 }
 // Diary progress as bars: one row per area, one segment per tier (sized by its task count, filled by tasks done)
 // A stacked bar: parts = [[label, count, class], ...]
+function tline(t, d, n) { return `<div class="tier-line"><span class="tl-name">${t}</span><div class="sbar">${d ? `<div class="sb-done" style="flex:${d}"></div>` : ""}${n - d ? `<div style="flex:${n - d}"></div>` : ""}</div><span class="tl-n">${d}/${n}</span></div>`; }
 function stackBar(parts, total) {
   return `<div class="sbar">${parts.filter(p => p[1] > 0).map(([l, n, c]) => `<div class="sb-${c}" style="flex:${n}" title="${esc(l)}: ${n}">${n / total > 0.06 ? n : ""}</div>`).join("")}</div>
     <div class="sb-legend">${parts.map(([l, n, c]) => `<span><i class="sb-${c}"></i>${esc(l)} <b>${n}</b></span>`).join("")}</div>`;
@@ -847,7 +848,7 @@ function questCapeCard() {
   const gl = Object.entries(gaps).sort((a, b) => (b[1] - realLevel(b[0])) - (a[1] - realLevel(a[0])));
   return `<div class="panel card"><h3><img src="${iconFile("Quest point cape.png")}" class="icon" alt="">Quest point cape</h3>
     <p>${e.done.length} / ${n} quests · ${qpNow()} quest points · <b>${Math.round(100 * e.done.length / n)}%</b></p>
-    ${stackBar([["Done", e.done.length, "done"], ["Can start now", e.ready.length, "ready"], ["Need levels", e.levels.length, "lvl"], ["Need other quests first", e.quests.length, "blk"]], n)}
+    ${tline("Done", e.done.length, n)}${tline("Can start now", e.ready.length, n - e.done.length)}${tline("Need levels", e.levels.length, n - e.done.length)}${tline("Need other quests", e.quests.length, n - e.done.length)}
     ${e.ready.length ? `<details class="small" open><summary><b>You can start ${e.ready.length} now</b></summary>${e.ready.map(q => `<a href="${q.wiki}" target="_blank" rel="noopener">${esc(q.name)}</a>`).join(" · ")}</details>` : ""}
     ${gl.length ? `<details class="small"><summary><b>Levels that unlock ${e.levels.length} more</b></summary>${gl.map(([k, l]) => chipSkill(k, l, realLevel(k))).join(" ")}</details>` : ""}</div>`;
 }
@@ -880,7 +881,7 @@ function diaryBars() {
   const rows = DIARY_AREAS.filter(a => D.diaries[a]).map(a => {
     const segs = TIERS.map(t => { const n = (D.diaries[a].tiers[t]?.tasks || []).length; let d = 0; for (let i = 0; i < n; i++) if (diaryTaskDone(a, t, i)) d++; tot[t][0] += d; tot[t][1] += n; return { t, n, d }; });
     const n = segs.reduce((x, y) => x + y.n, 0), d = segs.reduce((x, y) => x + y.d, 0); all += n; allDone += d;
-    return `<div class="dbar-row"><span class="dbar-name">${esc(a)}</span><div class="dbar">${segs.map(g => `<div class="dseg dseg-${g.t.toLowerCase()} ${g.d === g.n ? "full" : ""}" style="flex:${g.n}" title="${g.t}: ${g.d} / ${g.n} tasks${g.d === g.n ? " (complete)" : ""}"><div style="width:${(100 * g.d / Math.max(1, g.n)).toFixed(0)}%"></div><span>${g.t === "Elite" ? "Elite" : g.t[0]}${g.d === g.n ? " ✔" : ` ${g.d}/${g.n}`}</span></div>`).join("")}</div><span class="dbar-pct">${Math.round(100 * d / n)}%</span></div>`;
+    return `<div class="dbar-row"><span class="dbar-name">${esc(a)}</span><div class="dbar">${segs.map(g => `<div class="dseg dseg-${g.t.toLowerCase()} ${g.d === g.n ? "full" : ""}" style="flex:1" title="${g.t}: ${g.d} / ${g.n} tasks${g.d === g.n ? " (complete)" : ""}"><div style="width:${(100 * g.d / Math.max(1, g.n)).toFixed(0)}%"></div><span>${g.t === "Elite" ? "Elite" : g.t[0]}${g.d === g.n ? " ✔" : ` ${g.d}/${g.n}`}</span></div>`).join("")}</div><span class="dbar-pct">${Math.round(100 * d / n)}%</span></div>`;
   }).join("");
   return `<div class="panel card"><h3><img src="${iconFile("Achievement diary cape.png")}" class="icon" alt="">Achievement diary progress <span class="small muted">${allDone} / ${all} tasks · ${Math.round(100 * allDone / all)}%</span></h3>
     <div class="dtot">${TIERS.map(t => `<span class="chip ${tot[t][0] === tot[t][1] ? "ok" : ""}"><b>${t}</b> ${tot[t][0]} / ${tot[t][1]} tasks · ${DIARY_AREAS.filter(a => diaryDone(a, t)).length} / 12 areas</span>`).join(" ")}</div>
@@ -942,7 +943,6 @@ function glancePanel() {
   const sk = SKILLS().map(k => [k, Math.min(1, (XP[k] || 0) / xpFor(k, 99))]).sort((a, b) => b[1] - a[1]);
   const tierDone = TIERS.map(t => [t, DIARY_AREAS.filter(a => diaryDone(a, t)).length]);
   const ca = caStats();
-  const tline = (t, d, n) => `<div class="tier-line"><span class="tl-name">${t}</span><div class="sbar">${d ? `<div class="sb-done" style="flex:${d}"></div>` : ""}${n - d ? `<div style="flex:${n - d}"></div>` : ""}</div><span class="tl-n">${d}/${n}</span></div>`;
   const ring = (pct, label, sub) => `<div class="ring" style="--p:${(pct * 100).toFixed(1)}"><div><b>${Math.round(pct * 100)}%</b><span>${label}</span></div></div><div class="small muted ring-sub">${sub}</div>`;
   // cards run left to right from closest to done to furthest; the max cape is always last
   let dAll = 0, dDone = 0; for (const a of DIARY_AREAS) for (const t of TIERS) { const n = (D.diaries?.[a]?.tiers[t]?.tasks || []).length; dAll += n; for (let k = 0; k < n; k++) if (diaryTaskDone(a, t, k)) dDone++; }
