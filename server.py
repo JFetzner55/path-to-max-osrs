@@ -54,7 +54,7 @@ def player(rsn, force=False):
         for k in list(CACHE):
             if name in k:
                 CACHE.pop(k)
-    out = {"rsn": rsn, "fetched_at": time.strftime("%Y-%m-%d %H:%M"), "sources": {}}
+    out = {"rsn": rsn, "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "sources": {}}
     st, body = fetch_retry(f"https://secure.runescape.com/m=hiscore_oldschool/index_lite.json?player={name}", 4)
     if st == 200:
         try:
@@ -84,6 +84,7 @@ def player(rsn, force=False):
             ws = json.loads(body)
             out["wikisync"] = {k: ws.get(k) for k in ("timestamp", "quests", "achievement_diaries", "levels", "collectionLogItemCount")}
             out["wikisync"]["combat_achievements"] = len(ws.get("combat_achievements") or [])
+            out["wikisync"]["ca_ids"] = ws.get("combat_achievements") or []
             out["sources"]["wikisync"] = "ok"
         except ValueError:
             out["sources"]["wikisync"] = "bad response"
