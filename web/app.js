@@ -758,6 +758,7 @@ function renderMax() {
       <div class="panel card"><h3>Work on next</h3><div class="small muted">Skills your next route steps need come first, then your lowest.</div>${suggest.map(r => `<div>${sIcon(r.s)}<a href="#" class="go-train" data-s="${r.s}">${r.s}</a> ${realLevel(r.s)} ${soon.has(r.s) ? `<span class="tag prio">needed on the route</span>` : ""}</div>`).join("")}</div></div>
     <div class="grid2"><div class="panel card"><h3><img src="${iconFile("Quest point cape.png")}" class="icon" alt="">Quest point cape</h3><p>${qd} / ${qs.length} quests · ${qpNow()} quest points</p><div class="xpbar"><div style="width:${(100 * qd / qs.length).toFixed(1)}%"></div></div></div>
       <div class="panel card"><h3><img src="${iconFile("Achievement diary cape.png")}" class="icon" alt="">Achievement diary cape</h3><p>${dd} / ${areas.length} elite diaries${S.imported?.diaries ? "" : " <span class=\"small muted\">(tick them on Goals &amp; diaries, or use WikiSync)</span>"}</p><div class="xpbar"><div style="width:${(100 * dd / areas.length).toFixed(1)}%"></div></div></div></div>
+    ${diaryBars()}
     <div class="panel card"><table><tr><th>Skill</th><th class="num">Level</th><th class="num">XP</th><th class="num">XP to 99</th><th>Progress</th><th></th></tr>
     ${rows.map(r => `<tr><td>${sIcon(r.s)}<a href="#" class="go-train" data-s="${r.s}">${r.s}</a></td><td class="num">${realLevel(r.s)}</td><td class="num">${fmt(r.x)}</td><td class="num">${fmt(r.need)}</td>
       <td style="min-width:140px"><div class="xpbar"><div style="width:${r.pct.toFixed(1)}%"></div><span>${r.pct.toFixed(1)}%</span></div></td><td class="small">${r.need ? `<a href="#" class="go-train" data-s="${r.s}">Training guide →</a>` : "✔ 99"}</td></tr>`).join("")}</table></div>`;
@@ -801,6 +802,19 @@ function diaryTaskDone(a, t, i) {
   const k = `dtask:${a}:${t}:${i}`; if (S.reqDone[k] != null) return S.reqDone[k];
   if (diaryDone(a, t)) return true;
   const tk = S.imported?.diaries?.[a]?.[t]?.tasks; return tk ? !!tk[i] : false;
+}
+// Diary progress as bars: one row per area, one segment per tier (sized by its task count, filled by tasks done)
+function diaryBars() {
+  if (!D.diaries) return "";
+  const tot = Object.fromEntries(TIERS.map(t => [t, [0, 0]])); let all = 0, allDone = 0;
+  const rows = DIARY_AREAS.filter(a => D.diaries[a]).map(a => {
+    const segs = TIERS.map(t => { const n = (D.diaries[a].tiers[t]?.tasks || []).length; let d = 0; for (let i = 0; i < n; i++) if (diaryTaskDone(a, t, i)) d++; tot[t][0] += d; tot[t][1] += n; return { t, n, d }; });
+    const n = segs.reduce((x, y) => x + y.n, 0), d = segs.reduce((x, y) => x + y.d, 0); all += n; allDone += d;
+    return `<div class="dbar-row"><span class="dbar-name">${esc(a)}</span><div class="dbar">${segs.map(g => `<div class="dseg dseg-${g.t.toLowerCase()} ${g.d === g.n ? "full" : ""}" style="flex:${g.n}" title="${g.t}: ${g.d} / ${g.n} tasks${g.d === g.n ? " (complete)" : ""}"><div style="width:${(100 * g.d / Math.max(1, g.n)).toFixed(0)}%"></div><span>${g.t === "Elite" ? "Elite" : g.t[0]}${g.d === g.n ? " ✔" : ` ${g.d}/${g.n}`}</span></div>`).join("")}</div><span class="dbar-pct">${Math.round(100 * d / n)}%</span></div>`;
+  }).join("");
+  return `<div class="panel card"><h3><img src="${iconFile("Achievement diary cape.png")}" class="icon" alt="">Achievement diary progress <span class="small muted">${allDone} / ${all} tasks · ${Math.round(100 * allDone / all)}%</span></h3>
+    <div class="dtot">${TIERS.map(t => `<span class="chip ${tot[t][0] === tot[t][1] ? "ok" : ""}"><b>${t}</b> ${tot[t][0]} / ${tot[t][1]} tasks · ${DIARY_AREAS.filter(a => diaryDone(a, t)).length} / 12 areas</span>`).join(" ")}</div>
+    ${rows}<div class="small muted" style="margin-top:4px">E / M / H = Easy, Medium, Hard. The cape needs all 12 Elites, which is a late-game goal; Easy and Medium diaries give the most useful early unlocks.${S.imported?.diaries ? "" : " No WikiSync data, so this counts the tasks you've ticked on Goals &amp; diaries."}</div></div>`;
 }
 function diaryChecklist() {
   if (!D.diaries) return "";
@@ -868,6 +882,7 @@ function renderGoals() {
   const synced = !!S.imported?.diaries;
   $("#view").innerHTML = `<div class="panel card"><h3>Achievement diaries</h3><div class="small muted">${synced ? `From WikiSync (${esc(niceDate(S.imported.syncAt))}). Ticking a box overrides it.` : "No WikiSync data for this account, so tick the tiers you've finished."}</div>
       <table><tr><th>Area</th>${TIERS.map(t => `<th>${t}</th>`).join("")}</tr>${DIARY_AREAS.map(a => `<tr><td>${wikiLink(a + " Diary", a)}</td>${TIERS.map(t => `<td><label><input type="checkbox" class="diary" data-k="diary:${a}:${t}" ${diaryDone(a, t) ? "checked" : ""}></label>${S.imported?.diaries?.[a]?.[t] && !S.imported.diaries[a][t].complete ? ` <span class="small muted">${S.imported.diaries[a][t].tasks.filter(Boolean).length}/${S.imported.diaries[a][t].tasks.length}</span>` : ""}</td>`).join("")}</tr>`).join("")}</table></div>
+    ${diaryBars()}
     ${diaryChecklist()}
     ${diaryNextPanel()}
     <div class="grid2"><div class="panel card"><h3>Goals</h3><div class="small muted">Goals are placed on the quest route right after the last quest they need. Untick to hide one, or move it to another phase.</div>

@@ -490,6 +490,11 @@ body.theme-osrs{--osrs-green:#90c040;--osrs-gold:#f0c572;--osrs-brown:#7b4f17;--
 .gains-list{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px}.gain{white-space:nowrap}
 .share-link{display:inline-block;margin-top:4px;color:#90c040}
 .diary-next{border-top:1px solid #c7ad7a;padding:6px 0}.diary-next>summary{cursor:pointer}.diary-tasks{margin:6px 0;padding-left:18px}.diary-tasks li{margin:3px 0}.diary-tasks .chip{margin-left:4px}
+.dtot{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.dbar-row{display:grid;grid-template-columns:150px 1fr 44px;gap:8px;align-items:center;margin:3px 0;font-size:13px}.dbar-pct{text-align:right;font-weight:700}
+.dbar{display:flex;gap:2px;height:20px}.dseg{position:relative;background:#cbb585;border:1px solid #94866d;border-radius:3px;overflow:hidden}
+.dseg>div{position:absolute;inset:0 auto 0 0;background:#90c040}.dseg.full>div{background:#4f8a2b}.dseg span{position:relative;font-size:11px;padding:0 4px;line-height:18px;white-space:nowrap;color:#1f1a10}.dseg.full span{color:#fff}
+@media (max-width:700px){.dbar-row{grid-template-columns:1fr 40px}.dbar-name{grid-column:1/3}}
 .diary-area{border-top:1px solid #c7ad7a;padding:6px 0}.diary-area>summary{cursor:pointer}.dsum{font-size:12px;margin-left:8px;white-space:nowrap}
 .dtier{margin:6px 0 6px 16px}.dtier .diary-tasks{list-style:none;padding-left:4px}.dtier h4{margin:6px 0 2px}.dt-done label{color:#5b6b4a;text-decoration:line-through;text-decoration-color:rgba(0,0,0,.25)}.dt-donelist{margin-left:18px}
 .done-group>summary{cursor:pointer;padding:8px 12px;font-weight:700;color:#1f5e12;background:#d3ebc4;border-bottom:1px solid #b9ab90}.done-group:not([open])>summary{border-bottom:0}
